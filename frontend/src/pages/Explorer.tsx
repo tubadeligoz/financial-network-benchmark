@@ -23,17 +23,94 @@ export function Explorer({context,initialNode,refresh}:{context:Context;initialN
   const job=useJob(jobId);
   const [seen,setSeen]=useState<string|null>(null);
   useEffect(()=>{if(job.job?.status==='completed' && seen!==job.job.id){setSeen(job.job.id);refresh();}},[job.job,seen,refresh]);
-  const select=useCallback((id:string)=>{setNode(id);setEdge(null);},[]);
+  const bankNetwork = context.dataset === 'synthetic-bank-stress';
+  const select=useCallback((id:string)=>{
+    setNode(id);
+    setEdge(null);
+    // Keep the full view open, but never keep another bank's neighborhood.
+    if(bankNetwork) setFocus(current => current ? id : '');
+  },[bankNetwork]);
+  const visibleConnections = graph.data && detail.data
+    ? graph.data.edges.filter(e => e.source === node || e.target === node).length
+    : null;
   const selectEdge=useCallback((e:GraphEdge)=>setEdge(e),[]);
   const calculate=async()=>{setError(null);try{const j=await post<Job>('/analyses',{dataset:context.dataset,period:context.period,algorithm_id:metric,parameters:{}});setJobId(j.id);}catch(e){setError(errorText(e));}};
   const scores=analyses.data?.[metric]?.scores ?? EMPTY_SCORES;
   return <><div className="page-heading"><div><h1>Follow the connections.</h1><p>Inspect exposures and critical nodes on the full validated graph.</p></div><span className="badge">{context.period} · {context.dataset === 'bis-lbs' ? 'OBSERVED BIS':'SYNTHETIC'}</span></div>
-    <div className="toolbar panel"><label className="search-field"><Search size={17}/><input aria-label="Search nodes" placeholder="Search country or node ID…" value={query} onChange={e=>setQuery(e.target.value)}/></label><label>Visible nodes<select aria-label="Visible nodes" value={limit} onChange={e=>setLimit(Number(e.target.value))}>{[30,60,100,250].map(n=><option key={n}>{n}</option>)}</select></label><label>Min. exposure<input aria-label="Minimum exposure" type="number" min="0" value={minimum} onChange={e=>setMinimum(Math.max(0,Number(e.target.value)))}/></label><button className="text-button" onClick={()=>{setFocus('');setMinimum(0);}}>Reset view</button></div>
+    <div className="toolbar panel"><label className="search-field"><Search size={17}/><input aria-label="Search nodes" placeholder="Search country or node ID…" value={query} onChange={e=>setQuery(e.target.value)}/></label><label>Visible nodes<select aria-label="Visible nodes" value={limit} onChange={e=>setLimit(Number(e.target.value))}>{[30,60,100,250].map(n=><option key={n}>{n}</option>)}</select></label><label>Min. exposure<input aria-label="Minimum exposure" type="number" min="0" value={minimum} onChange={e=>setMinimum(Math.max(0,Number(e.target.value)))}/></label><button className="text-button" onClick={()=>{setFocus('');setMinimum(0);if(context.dataset==='synthetic-bank-stress')select('');}}>Reset view</button></div>
     {query && <div className="search-results panel"><Status loading={search.loading} error={search.error} empty={search.data?.length===0?'No matching nodes.':undefined}>{search.data?.map(n=><button key={n.node_id} onClick={()=>{select(n.node_id);setFocus(n.node_id);setQuery('');}}>{n.node_id} · {n.name} <ArrowUpRight size={14}/></button>)}</Status></div>}
-    <div className="explorer-grid"><section className="panel graph-panel"><div className="graph-heading"><h2>Network topology</h2><span className="muted">Pan · zoom · select</span></div><Status loading={graph.loading} error={graph.error}>{graph.data && <><NetworkCanvas graph={graph.data} scores={scores} top={top} onNode={select} onEdge={selectEdge} risk={risk}/><div className="graph-caption"><strong>{graph.data.visible_nodes} / {graph.data.total_nodes} nodes · {graph.data.visible_edges} / {graph.data.total_edges} edges</strong><p>{graph.data.filtered ? 'Filtered view: ':''}{graph.data.filter_description} All calculations use the full validated graph. Unit: {graph.data.exposure_unit}.</p></div></>}</Status></section>
-    <aside className="panel padded node-panel"><span className="eyebrow">NODE INSPECTOR</span><Status loading={detail.loading} error={detail.error} empty={!node?'Select a node in the graph or use the search field.':undefined}>{detail.data && <><h2 className="node-title">{detail.data.node_id}</h2><p>{detail.data.attributes.source_metadata?.country_name ?? detail.data.attributes.entity_type}</p><dl className="details compact"><dt>In-degree</dt><dd>{fmt(detail.data.statistics.in_degree,0)}</dd><dt>Out-degree</dt><dd>{fmt(detail.data.statistics.out_degree,0)}</dd><dt>In-strength</dt><dd>{fmt(detail.data.statistics.in_strength)}</dd><dt>Out-strength</dt><dd>{fmt(detail.data.statistics.out_strength)}</dd><dt>Betweenness</dt><dd>{fmt(detail.data.scores.betweenness,6)}</dd><dt>PageRank</dt><dd>{fmt(detail.data.scores.pagerank,6)}</dd></dl><small>Strength unit: {detail.data.exposure_unit}</small><button className="button secondary full" onClick={()=>setFocus(node)}>Expand neighbors ({detail.data.neighbors.length})</button><h3>Largest connections</h3><small>Showing {detail.data.connections.length} / {detail.data.total_connections}</small><ul className="connections">{detail.data.connections.slice(0,8).map((c,i)=><li key={i}><span>{c.source} → {c.target}</span><strong>{fmt(c.exposure)}</strong></li>)}</ul></>}</Status>{edge && <div className="notice"><strong>Selected exposure</strong><p>{edge.source} → {edge.target}: {fmt(edge.exposure)} {graph.data?.exposure_unit}</p></div>}</aside></div>
+    <div className="explorer-grid"><section className="panel graph-panel"><div className="graph-heading"><h2>Network topology</h2><span className="muted">Pan · zoom · select</span></div><Status loading={graph.loading} error={graph.error}>{graph.data && <><NetworkCanvas
+      bankNetwork={bankNetwork}
+      selectedBank={detail.data?.attributes.entity_type === 'synthetic_bank' ? node : ''}
+      graph={graph.data} scores={scores} top={top} onNode={select} onEdge={selectEdge} risk={risk}/><div className="graph-caption"><strong>{graph.data.visible_nodes} / {graph.data.total_nodes} nodes · {graph.data.visible_edges} / {graph.data.total_edges} edges</strong><p>{graph.data.filtered ? 'Filtered view: ':''}{graph.data.filter_description} All calculations use the full validated graph. Unit: {graph.data.exposure_unit}.</p></div></>}</Status></section>
+    <aside className="panel padded node-panel"><span className="eyebrow">NODE INSPECTOR</span><Status loading={detail.loading} error={detail.error} empty={!node?'Select a node in the graph or use the search field.':undefined}>{detail.data && <><h2 className="node-title">{detail.data.node_id}</h2><p>{detail.data.attributes.source_metadata?.country_name ?? detail.data.attributes.entity_type}</p><dl className="details compact"><dt>In-degree</dt><dd>{fmt(detail.data.statistics.in_degree,0)}</dd><dt>Out-degree</dt><dd>{fmt(detail.data.statistics.out_degree,0)}</dd><dt>In-strength</dt><dd>{fmt(detail.data.statistics.in_strength)}</dd><dt>Out-strength</dt><dd>{fmt(detail.data.statistics.out_strength)}</dd><dt>Betweenness</dt><dd>{fmt(detail.data.scores.betweenness,6)}</dd><dt>PageRank</dt><dd>{fmt(detail.data.scores.pagerank,6)}</dd></dl><small>Strength unit: {detail.data.exposure_unit}</small><button className="button secondary full" onClick={()=>setFocus(node)}>Expand neighbors ({detail.data.neighbors.length})</button>
+      {visibleConnections !== null && visibleConnections < detail.data.total_connections &&
+        <div className="notice" role="status">
+          Graph shows {visibleConnections} of {detail.data.total_connections} direct connections.
+          View limits{minimum > 0 ? ' or the minimum exposure filter' : ''} hide the rest. Totals include all connections.
+        </div>}
+      {bankNetwork && detail.data.attributes.entity_type === 'synthetic_bank'
+        ? <BankRelationships detail={detail.data} />
+        : <><h3>Largest connections</h3><small>Showing {detail.data.connections.length} / {detail.data.total_connections}</small><ul className="connections">{detail.data.connections.slice(0,8).map((c,i)=><li key={i}><span>{c.source} → {c.target}</span><strong>{fmt(c.exposure)}</strong></li>)}</ul></>}
+    </>}</Status>{edge && <div className="notice"><strong>Selected exposure</strong><p>{edge.source} → {edge.target}: {fmt(edge.exposure)} {graph.data?.exposure_unit}</p></div>}</aside></div>
     <section className="panel padded"><div className="section-title"><div><h2>Critical node overlay</h2><p className="muted">Incoming claims point toward debtors. Scores represent different concepts and scales.</p></div><button className="button" disabled={job.job?.status==='running'||job.job?.status==='queued'} onClick={()=>void calculate()}><Play size={16}/> Calculate selected method</button></div><div className="toolbar"><label>Algorithm<select aria-label="Overlay algorithm" value={metric} onChange={e=>setMetric(e.target.value as AlgorithmId)}><option value="strength">Total strength</option><option value="betweenness">Unweighted betweenness · exact</option><option value="pagerank">Weighted PageRank</option></select></label><label>Highlight<select aria-label="Top nodes" value={top} onChange={e=>setTop(Number(e.target.value))}>{[5,10,20].map(n=><option key={n} value={n}>Top {n}</option>)}</select></label><span className="muted">{scores.length ? `${scores.length} calculated nodes`:'Not calculated'}</span></div><JobStatus job={job.job} error={error ?? job.error}/><div className="node-chips">{(scores.length?scores.slice(0,top).map(s=>s.node_id):graph.data?.nodes.slice(0,20).map(n=>n.id)??[]).map(id=><button key={id} onClick={()=>{select(id);setFocus(id);}}>{id}</button>)}</div></section>
     <section className="panel padded"><h2>Full graph statistics</h2><Status loading={stats.loading} error={stats.error}>{stats.data && <><dl className="details"><dt>Density</dt><dd>{fmt(stats.data.density,6)}</dd><dt>Components</dt><dd>{stats.data.weakly_connected_components.count} weak / {stats.data.strongly_connected_components.count} strong</dd><dt>Self-loops</dt><dd>{stats.data.self_loop_count}</dd><dt>Exposure min / max</dt><dd>{fmt(stats.data.weight_distribution.min)} / {fmt(stats.data.weight_distribution.max)}</dd><dt>Mean / median</dt><dd>{fmt(stats.data.weight_distribution.mean)} / {fmt(stats.data.weight_distribution.median)}</dd></dl><p className="muted">Node size uses log(1 + total strength), capped for readability. Green: network nodes; gold: the selected method’s Top-N. Edge arrows point from creditor to debtor; line width is constant. Active parameters: {JSON.stringify(analyses.data?.[metric]?.parameters ?? {})}.</p></>}</Status></section>
     <StressAnalysis key={`${context.dataset}/${context.period}`} context={context} configure onOverlay={setRisk} onNode={select}/>
+  </>;
+}
+
+function BankRelationships({ detail }: { detail: NodeDetail }) {
+  const { node_id: bank, statistics, connections, exposure_unit } = detail;
+  const { out_strength: receivables, in_strength: liabilities } = statistics;
+  const net = receivables - liabilities;
+  const debtors = connections.filter(edge => edge.source === bank);
+  const creditors = connections.filter(edge => edge.target === bank);
+
+  return <section aria-label="Interbank positions">
+    <h3>Interbank positions</h3>
+    <small>{exposure_unit}</small>
+    <dl className="details compact">
+      <dt>Total receivables</dt><dd>{fmt(receivables)}</dd>
+      <dt>Total liabilities</dt><dd>{fmt(liabilities)}</dd>
+      <dt>Net interbank position</dt><dd>{net > 0 ? '+' : ''}{fmt(net)}</dd>
+    </dl>
+    {connections.length < detail.total_connections &&
+      <small>Showing {connections.length} of {detail.total_connections} connections. Totals include all connections.</small>}
+    <h3>Owed to this bank</h3>
+    <ul className="connections" aria-label="Debtors">
+      {debtors.map(({target, exposure}) =>
+        <li key={target}><span>{target}</span><strong>{fmt(exposure)}</strong></li>)}
+      {!debtors.length && <li>{statistics.out_degree ? 'No debtors in this list.' : 'No debtors.'}</li>}
+    </ul>
+    <h3>Owed by this bank</h3>
+    <ul className="connections" aria-label="Creditors">
+      {creditors.map(({source, exposure}) =>
+        <li key={source}><span>{source}</span><strong>{fmt(exposure)}</strong></li>)}
+      {!creditors.length && <li>{statistics.in_degree ? 'No creditors in this list.' : 'No creditors.'}</li>}
+    </ul>
+    <details>
+      <summary>Show Calculation</summary>
+      <small>Strength adds incoming and outgoing amounts on the full graph ({exposure_unit}).</small>
+      {connections.length < detail.total_connections &&
+        <p><small>Partial list. The totals include connections omitted below.</small></p>}
+      <StrengthTerms label="In-strength" edges={creditors} count={statistics.in_degree} total={liabilities} />
+      <StrengthTerms label="Out-strength" edges={debtors} count={statistics.out_degree} total={receivables} />
+      <h3>Total Strength = {fmt(liabilities)} + {fmt(receivables)} = {fmt(liabilities + receivables)}</h3>
+    </details>
+  </section>;
+}
+
+function StrengthTerms({ label, edges, count, total }: {
+  label: string; edges: NodeDetail['connections']; count: number; total: number;
+}) {
+  const complete = edges.length === count;
+  const terms = complete && edges.length > 1 ? edges.map(edge => fmt(edge.exposure)).join(' + ') : '';
+  return <>
+    <h3>{label} = {terms && terms + ' = '}{fmt(total)}</h3>
+    {!complete && <small>Connections listed: {edges.length} / {count}</small>}
+    {edges.length > 0 && <ul className="connections" aria-label={label}>
+      {edges.map(({source, target, exposure}) =>
+        <li key={source + ':' + target}><span>{source} → {target}</span><strong>{fmt(exposure)}</strong></li>)}
+    </ul>}
   </>;
 }

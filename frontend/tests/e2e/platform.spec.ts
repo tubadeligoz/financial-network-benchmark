@@ -11,6 +11,7 @@ test('dataset → graph → algorithm → benchmark → results and exports',asy
   await expect(page.getByTestId('network-graph')).toBeVisible();
   await page.getByLabel('Search nodes').fill('US');await page.getByRole('button',{name:/US ·/}).click();
   await expect(page.locator('.node-title')).toHaveText('US');
+  await expect(page.locator('.canvas-legend')).not.toContainText('Receivables');
   await page.getByLabel('Overlay algorithm').selectOption('pagerank');
   await page.getByRole('button',{name:'Calculate selected method'}).click();
   await expect(page.locator('.job-status')).toContainText('Job completed',{timeout:30000});
@@ -41,6 +42,82 @@ test('observed data, period selection, responsive navigation and themes',async({
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
   await page.getByRole('button',{name:'Open Graph Explorer'}).click();await expect(page.getByLabel('Visible nodes')).toHaveValue('30');await expect(page.getByTestId('network-graph')).toBeVisible();await page.screenshot({path:'test-results/graph-mobile-dark.png',fullPage:true,animations: "disabled"});
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
+});
+
+test('Graph Explorer shows the selected bank’s interbank positions', async ({page}, testInfo) => {
+  await page.goto('/');
+  await page.getByLabel('Dataset', {exact:true}).selectOption('synthetic-bank-stress');
+  await page.getByLabel('Period', {exact:true}).selectOption('synthetic-T0');
+  await page.getByRole('button', {name:'Open Graph Explorer'}).click();
+  await page.locator('.node-chips').getByRole('button', {name:'SYN-BANK-A', exact:true}).click();
+  const panel = page.getByRole('region', {name:'Interbank positions'});
+  await expect(panel.locator('dd')).toHaveText(['35', '10', '+25']);
+  const calculation = panel.getByText('Show Calculation', {exact:true});
+  await calculation.click();
+  await expect(panel.getByText('Out-strength = 20 + 15 = 35')).toBeVisible();
+  await expect(panel.getByText('Total Strength = 10 + 35 = 45')).toBeVisible();
+  await calculation.click();
+  const graph = page.getByTestId('network-graph');
+  const legend = page.locator('.canvas-legend');
+  await expect(legend).toContainText('Receivables (outgoing)');
+  await expect(legend).toContainText('Liabilities (incoming)');
+  await graph.screenshot({path:testInfo.outputPath('bank-a.png')});
+  await expect(panel.getByRole('list', {name:'Debtors'}).locator('li')).toHaveText(['SYN-BANK-B20', 'SYN-BANK-D15']);
+  await expect(panel.getByRole('list', {name:'Creditors'}).locator('li')).toHaveText(['SYN-BANK-C10']);
+  await page.locator('.node-chips').getByRole('button', {name:'SYN-BANK-C', exact:true}).click();
+  await expect(panel.locator('dd')).toHaveText(['10', '70', '-60']);
+  await calculation.click();
+  await expect(panel.getByText('In-strength = 40 + 30 = 70')).toBeVisible();
+  await expect(panel.getByText('Total Strength = 70 + 10 = 80')).toBeVisible();
+  await calculation.click();
+  await graph.screenshot({path:testInfo.outputPath('bank-c.png')});
+  await graph.click({position:{x:35,y:90}});
+  await expect(panel).toHaveCount(0);
+  await expect(legend).toContainText('Exposure network');
+  await graph.screenshot({path:testInfo.outputPath('cleared.png')});
+  // Bank A is the bottom node in the full T0 concentric layout.
+  const box = await graph.boundingBox();
+  await graph.click({position:{x:box!.width / 2, y:box!.height * 0.73}});
+  await expect(page.locator('.node-title')).toHaveText('SYN-BANK-A');
+  await expect(legend).toContainText('Receivables (outgoing)');
+  await graph.screenshot({path:testInfo.outputPath('direct-selection.png')});
+  await page.getByRole('button', {name:'Reset view'}).click();
+  await expect(panel).toHaveCount(0);
+  await expect(legend).toContainText('Exposure network');
+});
+
+test('switching from focused B to A on the canvas restores the A to D connection', async ({page}, testInfo) => {
+  await page.goto('/');
+  await page.getByLabel('Dataset', {exact:true}).selectOption('synthetic-bank-stress');
+  await page.getByLabel('Period', {exact:true}).selectOption('synthetic-T0');
+  await page.getByRole('button', {name:'Open Graph Explorer'}).click();
+  const chips = page.locator('.node-chips');
+  await chips.getByRole('button', {name:'SYN-BANK-B'}).click();
+  await expect(page.locator('.graph-caption')).toContainText('3 / 5 nodes');
+  await expect(page.locator('.node-title')).toHaveText('SYN-BANK-B');
+  const graph = page.getByTestId('network-graph');
+  await graph.screenshot({path:testInfo.outputPath('focus-b.png')});
+  // A is the lower-left vertex of B's T0 neighborhood.
+  const box = await graph.boundingBox();
+  const response = page.waitForResponse(r => r.url().includes('/graph?') &&
+    new URL(r.url()).searchParams.get('focus') === 'SYN-BANK-A', {timeout:10000});
+  await graph.click({position:{x:box!.width / 2 - box!.height * 0.27, y:box!.height * 0.72}});
+  const {edges} = await (await response).json();
+  expect(edges).toEqual(expect.arrayContaining([
+    expect.objectContaining({source:'SYN-BANK-A', target:'SYN-BANK-D', exposure:15}),
+    expect.objectContaining({source:'SYN-BANK-A', target:'SYN-BANK-B', exposure:20}),
+    expect.objectContaining({source:'SYN-BANK-C', target:'SYN-BANK-A', exposure:10}),
+  ]));
+  await expect(page.locator('.node-title')).toHaveText('SYN-BANK-A');
+  await expect(page.locator('.graph-caption')).toContainText('4 / 5 nodes');
+  await expect(page.getByRole('list', {name:'Debtors'})).toContainText('SYN-BANK-D15');
+  await expect(page.getByText(/Graph shows/)).toHaveCount(0);
+  await graph.screenshot({path:testInfo.outputPath('focus-a.png')});
+  await page.getByLabel('Minimum exposure').fill('16');
+  await expect(page.getByText(/Graph shows 1 of 3 direct connections/)).toBeVisible();
+  await page.getByRole('button', {name:'Reset view'}).click();
+  await expect(page.locator('.graph-caption')).toContainText('5 / 5 nodes');
+  await expect(page.getByText(/Graph shows/)).toHaveCount(0);
 });
 
 test('synthetic financial scenarios, propagation, periods, risk benchmark and export',async({page})=>{
