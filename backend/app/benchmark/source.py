@@ -8,6 +8,7 @@ from app.datasets.bis import load_bis
 from app.graph.builder import build_graph
 from app.benchmark.synthetic import generate_synthetic
 from app.datasets.financial import load_synthetic_banks
+from app.datasets import interbank
 
 
 def load_source(source):
@@ -24,6 +25,14 @@ def load_source(source):
         graph = build_graph(data)
         times['graph_build_seconds'] = (perf_counter_ns()-start)/1e9
         warnings = data.report.to_dict()
+    elif source['kind'] == interbank.KIND:
+        if source.get('period') != interbank.PERIOD:
+            raise ValueError('UK reconstruction requires period 2023.')
+        tables = interbank.read_tables(source['path'])
+        times['dataset_load_validation_seconds'] = (perf_counter_ns()-start)/1e9
+        start = perf_counter_ns()
+        graph, warnings = interbank.build_interbank(*tables)
+        times['graph_build_seconds'] = (perf_counter_ns()-start)/1e9
     elif source['kind'] == 'snapshot':
         graph = read_snapshot(source['path'])
         times['snapshot_read_seconds'] = (perf_counter_ns()-start)/1e9
@@ -37,7 +46,7 @@ def load_source(source):
         times['synthetic_generation_seconds'] = (perf_counter_ns()-start)/1e9
         warnings = {'note':'SYNTHETIC — NOT CALIBRATED TO BIS; explicit book-equity balance sheets validated.'}
     else:
-        raise ValueError('Source kind must be bis, snapshot, synthetic or synthetic_financial.')
+        raise ValueError('Unknown benchmark source kind.')
     if fingerprint(graph) != graph.graph.get('graph_sha256'):
         raise ValueError('Input graph fingerprint mismatch.')
     return graph, times, warnings

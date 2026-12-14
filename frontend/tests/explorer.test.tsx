@@ -26,7 +26,8 @@ const bank: NodeDetail = {
 async function inspect(detail: NodeDetail, dataset = 'synthetic-bank-stress') {
   vi.stubGlobal('fetch', vi.fn(async (url: string) =>
     Response.json(url.endsWith('/nodes/' + detail.node_id) ? detail : null)));
-  render(<Explorer context={{ dataset, period: dataset === 'synthetic-bank-stress' ? 'synthetic-T0' : '2025-Q4', revision: 0 }}
+  const period = dataset === 'uk-interbank-reconstructed' ? '2023' : dataset === 'synthetic-bank-stress' ? 'synthetic-T0' : '2025-Q4';
+  render(<Explorer context={{ dataset, period, revision: 0 }}
     initialNode={detail.node_id} refresh={() => {}} />);
   await screen.findByRole('heading', { name: detail.node_id });
 }
@@ -104,6 +105,18 @@ it('shows zero and empty lists for an isolated bank', async () => {
   expect(screen.getByText('No debtors.')).toBeVisible();
   await userEvent.click(screen.getByText('Show Calculation'));
   expect(screen.getByText('Total Strength = 0 + 0 = 0')).toBeVisible();
+});
+
+it('labels reconstructed balances and distinguishes the bank from its counterparties', async () => {
+  await inspect({...bank, exposure_unit:'GBP', attributes:{entity_type:'bank',source_metadata:{bank_name:'Sample lender'}},
+    connections:bank.connections.map(edge=>({...edge,counterparty_name:'Bank '+(edge.target==='A'?edge.source:edge.target)}))
+  }, 'uk-interbank-reconstructed');
+  expect(screen.getByText('Sample lender')).toBeVisible();
+  expect(screen.getByText('Estimated interbank positions')).toBeVisible();
+  expect(screen.getByRole('list',{name:'Debtors'})).toHaveTextContent('Bank B');
+  expect(screen.getByRole('list',{name:'Creditors'})).toHaveTextContent('Bank C');
+  await userEvent.click(screen.getByText('Show Calculation'));
+  expect(screen.getByText('Total Strength = 10 + 35 = 45')).toBeVisible();
 });
 
 it.each(['bis-lbs', 'synthetic-demo'])('keeps the generic country inspector for %s', async dataset => {

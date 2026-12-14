@@ -13,6 +13,7 @@ export const NetworkCanvas=memo(function NetworkCanvas({graph, scores, top, onNo
   useEffect(() => {
     if (!container.current) return;
     const started=performance.now();
+    const dense = bankNetwork && graph.total_nodes > 5;
     const cy = cytoscape({autounselectify:bankNetwork, container:container.current, elements:[...graph.nodes.map(n => ({data:{...n, label:n.id.startsWith('SYN-BANK-')?n.id.replace('SYN-BANK-','Bank '):n.label,strength:n.in_strength+n.out_strength}})), ...graph.edges.map(e => ({data:e}))],
       style:[{selector:'node',style:{label:'data(label)',width:28,height:28,'background-color':'#408b88',color:'#64748b','font-size':11,'text-wrap':'wrap','text-valign':'bottom','text-margin-y':7,'border-width':2,'border-color':'#fff'}},
         {selector:'edge',style:{width:1,'line-color':'#94b9b5','target-arrow-color':'#94b9b5','target-arrow-shape':'triangle','curve-style':'bezier',opacity:.24,'arrow-scale':.6}},
@@ -20,6 +21,8 @@ export const NetworkCanvas=memo(function NetworkCanvas({graph, scores, top, onNo
         {selector:'.top',style:{'background-color':'#dbb25d','border-color':'#fff'}},
         {selector:'edge.bank-link',style:{
           opacity:0.95,width:1.6,'arrow-scale':0.78,'z-index':2,
+        }},
+        {selector:dense ? 'edge.bank-link.show-amount' : 'edge.bank-link',style:{
           label:(edge:cytoscape.EdgeSingular)=>fmt(edge.data('exposure')),'font-weight':'bold',
           'text-background-opacity':0.95,'text-background-padding':'1px','text-background-shape':'roundrectangle',
         }},
@@ -36,11 +39,15 @@ export const NetworkCanvas=memo(function NetworkCanvas({graph, scores, top, onNo
       (bankNetwork ? cy.elements() : cy.nodes()).style({'color':style.getPropertyValue('--text').trim(),'text-background-color':style.getPropertyValue('--panel').trim()});
     };
     theme(); const themeObserver=new MutationObserver(theme);const app=container.current.closest('.app');if(app)themeObserver.observe(app,{attributes:true,attributeFilter:['class']});
-    cy.nodes().forEach(n => { const size=18+Math.min(30,Math.log1p(Number(n.data('strength')))*2); n.style({width:size,height:size}); });
+    cy.nodes().forEach(n => {
+      const strength = Math.log1p(Number(n.data('strength')));
+      const size = dense ? 12+Math.min(16,strength*0.65) : 18+Math.min(30,strength*2);
+      n.style({width:size,height:size});
+    });
     const readableLabels=()=>{
       const zoom=cy.zoom();
       cy.nodes().style('font-size',10/zoom);
-      if(bankNetwork)cy.edges().forEach(edge=>{
+      if(bankNetwork)cy.edges(dense ? '.show-amount' : undefined).forEach(edge=>{
         // Keep amounts beside the line at a constant screen distance.
         const from=edge.source().position(), to=edge.target().position();
         const angle=Math.atan2(to.y-from.y,to.x-from.x);
@@ -49,6 +56,14 @@ export const NetworkCanvas=memo(function NetworkCanvas({graph, scores, top, onNo
       });
     };
     cy.on('zoom',readableLabels);readableLabels();
+    if(dense){
+      cy.on('mouseover tap','edge.bank-link',e=>{
+        cy.edges('.show-amount').removeClass('show-amount');
+        e.target.addClass('show-amount');
+        readableLabels();
+      });
+      cy.on('mouseout','edge.bank-link',e=>e.target.removeClass('show-amount'));
+    }
     if(bankNetwork)cy.on('dragfree','node',readableLabels);
     cy.on('tap','node',e=>onNode(e.target.id())); cy.on('tap','edge',e=>onEdge(e.target.data() as GraphEdge));
     if(bankNetwork) cy.on('tap',e=>{if(e.target===cy)onNode('');});
@@ -61,7 +76,7 @@ export const NetworkCanvas=memo(function NetworkCanvas({graph, scores, top, onNo
     if(!cy || !bankNetwork)return;
     cy.batch(()=>{
       cy.nodes().removeClass('inspected bank-label');
-      cy.edges().removeClass('bank-link receivable liability unrelated');
+      cy.edges().removeClass('bank-link receivable liability unrelated show-amount');
       if(!activeBank)return;
       cy.getElementById(activeBank).addClass('inspected');
       // Risk frames use debtor-to-creditor loss arrows instead of claim arrows.

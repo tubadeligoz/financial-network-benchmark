@@ -120,6 +120,38 @@ test('switching from focused B to A on the canvas restores the A to D connection
   await expect(page.getByText(/Graph shows/)).toHaveCount(0);
 });
 
+test('UK 2023 reconstructed exposures, full totals and bounded view', async ({page}, testInfo) => {
+  test.skip(process.env.FNB_UK_2023 !== '1', 'Requires the locally verified UK pair in an isolated workspace.');
+  const errors:string[]=[];
+  page.on('pageerror', e=>errors.push(e.message));
+  await page.goto('/');
+  await page.getByLabel('Dataset', {exact:true}).selectOption('uk-interbank-reconstructed');
+  await expect(page.getByLabel('Period',{exact:true})).toHaveValue('2023');
+  await expect(page.getByText('UK banks. Estimated bilateral exposures.')).toBeVisible();
+  await page.getByRole('button',{name:'Open Graph Explorer'}).click();
+  await expect(page.locator('.graph-caption')).toContainText('60 / 80 nodes · 400 / 2209 edges');
+  await page.getByLabel('Search nodes').fill('abc international');
+  await page.getByRole('button',{name:/b1 · ABC INTERNATIONAL/i}).click();
+  const panel=page.getByRole('region',{name:'Interbank positions'});
+  await expect(panel.locator('dd')).toHaveText(['604,546,000','203,459,772.76','+401,086,227.24']);
+  await expect(panel.getByRole('list',{name:'Debtors'})).toContainText('436,217,117.34');
+  await panel.getByText('Show Calculation').click();
+  await expect(panel.getByText(/Total Strength = .*808,005,772.76/)).toBeVisible();
+  await expect(page.locator('.canvas-legend')).toContainText('Receivables');
+  await page.locator('.explorer-grid').screenshot({path:testInfo.outputPath('uk-bank.png')});
+  await page.getByLabel('Search nodes').fill('barclays bank plc');
+  await page.getByRole('button',{name:/b19 · BARCLAYS BANK PLC/i}).click();
+  await expect(panel.getByText(/Showing 100 of 158/)).toBeVisible();
+  await expect(page.getByText(/Graph shows 118 of 158/)).toBeVisible();
+  await page.getByLabel('Visible nodes',{exact:true}).selectOption('100');
+  await expect(page.locator('.graph-caption')).toContainText('80 / 80 nodes · 400 / 2209 edges');
+  await expect(page.getByText(/Graph shows/)).toHaveCount(0);
+  await expect(page.getByText(/DebtRank unavailable/)).toBeVisible();
+  await page.getByRole('button',{name:'Benchmarks',exact:true}).click();
+  await expect(page.getByRole('checkbox',{name:/DebtRank/})).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
 test('synthetic financial scenarios, propagation, periods, risk benchmark and export',async({page})=>{
   const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
   await page.goto('/');await page.getByLabel('Dataset',{exact:true}).selectOption('synthetic-bank-stress');

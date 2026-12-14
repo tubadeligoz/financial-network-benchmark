@@ -9,6 +9,7 @@ import copy
 from app.benchmark.source import load_source, identity
 from app.graph.statistics import statistics
 from app.datasets.financial import DATASET_ID, FIXTURE
+from app.datasets import interbank
 from app.datasets.io import read_json_file
 
 
@@ -66,6 +67,11 @@ class Repository:
                     period="2025-Q4",
                 )
             }
+        uk = self.root / "data/raw" / interbank.DATASET_ID / interbank.PERIOD
+        if all((uk / name).is_file() for name in (interbank.NODES, interbank.EDGES)):
+            self.sources[interbank.DATASET_ID] = {
+                interbank.PERIOD: dict(kind=interbank.KIND, period=interbank.PERIOD, path=str(uk))
+            }
         seen = set()
         for folder in (
             sorted((self.root / "experiments").iterdir())
@@ -93,6 +99,9 @@ class Repository:
             paths = (
                 [source["input"], source["manifest"]]
                 if source["kind"] == "bis"
+                else [interbank.MANIFEST, Path(source["path"]) / interbank.NODES,
+                      Path(source["path"]) / interbank.EDGES]
+                if source["kind"] == interbank.KIND
                 else [source["path"]]
                 if source["kind"] == "snapshot"
                 else [FIXTURE]
@@ -161,10 +170,14 @@ class Repository:
             entries.append(
                 dict(
                     id=dataset,
-                    name="BIS Locational Banking Statistics"
+                    name="UK Interbank Network · Reconstructed"
+                    if dataset == interbank.DATASET_ID
+                    else "BIS Locational Banking Statistics"
                     if dataset == "bis-lbs"
                     else ("Synthetic demo · 3 nodes" if dataset == "synthetic-demo" else dataset),
-                    source="BIS"
+                    source="HEIDIcell · BvD balance sheets · Minimum density"
+                    if dataset == interbank.DATASET_ID
+                    else "BIS"
                     if good.get("data_kind") == "observed_aggregate"
                     else "Explicitly synthetic fixture / generator",
                     data_kind=good.get("data_kind", "unavailable"),
