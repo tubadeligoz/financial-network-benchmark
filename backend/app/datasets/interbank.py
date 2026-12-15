@@ -19,14 +19,20 @@ NODES = "nodes_2023.csv"
 EDGES = "network_2023.csv"
 
 
-def read_tables(folder):
+def verified_files(folder):
     manifest = json.loads(MANIFEST.read_text(encoding="utf8"))
-    tables = []
+    files = []
     for name in (NODES, EDGES):
         raw = (Path(folder) / name).read_bytes()
         if hashlib.sha256(raw).hexdigest() != manifest["files"][name]["sha256"]:
             raise ValueError(f"{name}: SHA-256 mismatch for the pinned UK reconstruction.")
-        tables.append(list(csv.DictReader(io.StringIO(raw.decode("utf-8-sig")))))
+        files.append(raw)
+    return manifest, files
+
+
+def read_tables(folder):
+    manifest, files = verified_files(folder)
+    tables = [list(csv.DictReader(io.StringIO(raw.decode("utf-8-sig")))) for raw in files]
     return manifest, *tables
 
 

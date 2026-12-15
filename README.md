@@ -82,6 +82,21 @@ eksik veya yayımlanmayan çiftler sıfır yapılmaz. Kolonlar tahmin edilmez.
 [graf modeli](docs/graph-model.md). Veri dosyaları değişince API'yi yeniden başlatın.
 Tarayıcı dosya yüklemesi kapalıdır.
 
+### İsteğe bağlı UK 2023 banka ağı
+
+Uygulama UK CSV dosyaları olmadan da çalışır. Bu ağ, banka bilançolarından
+minimum yoğunluk yöntemiyle tahmin edilen GBP cinsinden ikili alacakları
+gösterir. Bağlantılar doğrudan gözlemlenmiş işlemler değildir. Modelin
+gerektirdiği doğrulanmış özkaynak ve tutarlı başlangıç bilançoları
+bulunmadığından UK için DebtRank devre dışıdır.
+
+[Kaynak deponun sabit sürümünden](https://github.com/HEIDIcell/Interbanl_Risk_New_data/tree/e500e8c705a72488852683eb5f3ecd5953587565)
+`nodes_2023.csv` ve `network_2023.csv` dosyalarını
+`data/raw/uk-interbank-reconstructed/2023/` altına yerleştirin.
+[İndirme bağlantıları ve SHA-256 kontrolü](docs/datasets.md#uk-2023)
+ile iki dosyayı doğruladıktan sonra backend'i yeniden başlatın.
+Ham CSV'leri Git'e eklemeyin. Yeniden dağıtım koşullarını ayrıca kontrol edin.
+
 ## Backend Servisini Başlatma
 
 ```powershell

@@ -122,6 +122,16 @@ class Repository:
                 raise ValueError(
                     "Registered source changed; restart the API before using this dataset."
                 )
+            # A successful stat does not guarantee read access or unchanged contents.
+            if source["kind"] == interbank.KIND and (
+                key in self.cache or self._catalog is not None
+            ):
+                try:
+                    interbank.verified_files(source["path"])
+                except OSError as exc:
+                    raise ValueError(
+                        "UK source unreadable; restore files and restart the API."
+                    ) from exc
 
     def get(self, dataset, period):
         source = self.source(dataset, period)
@@ -143,11 +153,24 @@ class Repository:
 
     def _datasets(self):
         if self._catalog is not None:
-            for dataset, periods in self.sources.items():
+            entries = copy.deepcopy(self._catalog)
+            for entry in entries:
+                dataset = entry["id"]
                 # Verify source signatures without materializing evicted graphs.
-                for period in periods:
-                    self.check_source(dataset, period)
-            return copy.deepcopy(self._catalog)
+                for observation in entry["periods"]:
+                    period = observation["period"]
+                    try:
+                        self.check_source(dataset, period)
+                    except ValueError as exc:
+                        if dataset != interbank.DATASET_ID:
+                            raise
+                        # Only UK 2023 is optional here. Never advertise stale graph metadata.
+                        entry.update(data_kind="unavailable", version="unavailable")
+                        observation.clear()
+                        observation.update(
+                            period=period, validation_status="failed", error=str(exc)
+                        )
+            return entries
         entries = []
         for dataset, periods in self.sources.items():
             observations = []

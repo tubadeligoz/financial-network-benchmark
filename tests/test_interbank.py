@@ -1,6 +1,8 @@
 """No bank records are bundled. Integration checks use the pinned local pair when available."""
 
+import json
 import math
+import os
 import shutil
 from pathlib import Path
 
@@ -16,8 +18,87 @@ from fastapi.testclient import TestClient
 REL = Path("data/raw") / uk.DATASET_ID / uk.PERIOD
 FOLDER = Path(__file__).resolve().parents[1] / REL
 local = pytest.mark.skipif(
-    not (FOLDER / uk.NODES).exists(), reason="UK pair not installed"
+    not all((FOLDER / name).is_file() for name in (uk.NODES, uk.EDGES)),
+    reason="UK pair not installed",
 )
+
+
+def test_installation_contract(tmp_path):
+    root = Path(__file__).resolve().parents[1]
+    manifest = json.loads(uk.MANIFEST.read_text(encoding="utf8"))
+    docs = (root / "docs/datasets.md").read_text(encoding="utf8")
+    readme = (root / "README.md").read_text(encoding="utf8")
+    assert REL.as_posix() in docs and REL.as_posix() in readme
+    for name in (uk.NODES, uk.EDGES):
+        assert manifest["files"][name]["url"] in docs
+        assert manifest["files"][name]["sha256"] in docs
+    with TestClient(create_app(tmp_path)) as client:
+        catalog = client.get("/api/v1/datasets").json()
+        assert uk.DATASET_ID not in {d["id"] for d in catalog}
+        assert "synthetic-bank-stress" in {d["id"] for d in catalog}
+
+
+def test_invalid_optional_pair_does_not_block_catalog(tmp_path):
+    folder = tmp_path / REL
+    folder.mkdir(parents=True)
+    for name in (uk.NODES, uk.EDGES):
+        (folder / name).write_bytes(b"invalid")
+    with TestClient(create_app(tmp_path)) as client:
+        for _ in range(2):
+            catalog = {d["id"]: d for d in client.get("/api/v1/datasets").json()}
+            assert "SHA-256" in catalog[uk.DATASET_ID]["periods"][0]["error"]
+            assert catalog["synthetic-bank-stress"]["data_kind"] == "synthetic"
+        (folder / uk.NODES).unlink()
+        after = {d["id"]: d for d in client.get("/api/v1/datasets").json()}
+        assert after["synthetic-bank-stress"] == catalog["synthetic-bank-stress"]
+        assert "restart" in after[uk.DATASET_ID]["periods"][0]["error"]
+
+
+@local
+@pytest.mark.parametrize("failure", ["missing", "changed", "same_stat", "unreadable"])
+def test_cached_uk_failure_is_isolated(tmp_path, failure, monkeypatch):
+    folder = tmp_path / REL
+    folder.mkdir(parents=True)
+    for name in (uk.NODES, uk.EDGES):
+        shutil.copyfile(FOLDER / name, folder / name)
+    shutil.copytree(FOLDER.parents[2] / "demo", tmp_path / "data/demo")
+    url = "/api/v1/datasets"
+    with TestClient(create_app(tmp_path)) as client:
+        before = {d["id"]: d for d in client.get(url).json()}
+        assert before[uk.DATASET_ID]["data_kind"] == "reconstructed"
+        path = folder / uk.EDGES
+        if failure == "missing":
+            path.unlink()
+        elif failure == "changed":
+            path.write_bytes(b"changed")
+        elif failure == "same_stat":
+            stat = path.stat()
+            path.write_bytes(b"!" + path.read_bytes()[1:])
+            os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+        else:
+            read = Path.read_bytes
+
+            def denied(file):
+                if file == path:
+                    raise PermissionError
+                return read(file)
+
+            monkeypatch.setattr(Path, "read_bytes", denied)
+        after = {d["id"]: d for d in client.get(url).json()}
+        failed = after.pop(uk.DATASET_ID)
+        before.pop(uk.DATASET_ID)
+        assert after == before
+        assert failed["data_kind"] == "unavailable"
+        period = failed["periods"][0]
+        assert period["validation_status"] == "failed" and "graph_sha256" not in period
+        if failure == "same_stat":
+            assert "SHA-256" in period["error"]
+        assert (
+            client.get(f"{url}/{uk.DATASET_ID}/periods/2023/graph").status_code == 422
+        )
+        assert (
+            client.get(f"{url}/synthetic-demo/periods/2025-Q4/graph").status_code == 200
+        )
 
 
 def test_reject_unpinned_files(tmp_path):
