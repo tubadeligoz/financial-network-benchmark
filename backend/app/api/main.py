@@ -17,7 +17,13 @@ from app.api.jobs import Jobs
 from app.api.repository import Repository, read_json
 from app.api.schemas import AlgorithmRequest, BenchmarkRequest, StressRequest
 from app.datasets.financial import validate_financial_graph
+from app.datasets import interbank
 from app.benchmark.config import validate_config
+
+
+def node_name(node, attrs):
+    meta = attrs.get('source_metadata', {})
+    return meta.get('bank_name') or meta.get('country_name') or node
 
 
 def create_app(root=None):
@@ -88,30 +94,37 @@ def create_app(root=None):
     @app.get('/api/v1/datasets/{dataset}/periods/{period}/search')
     def search(dataset: str,period: str,q: str=Query('',max_length=80)):
         g,_,_=repo.get(dataset,period)
-        return [dict(node_id=n,name=a.get('source_metadata',{}).get('country_name',n))
+        return [dict(node_id=n,name=node_name(n,a))
             for n,a in sorted(g.nodes(data=True)) if q.lower() in n.lower() or
-            q.lower() in a.get('source_metadata',{}).get('country_name','').lower()][:20]
+            q.lower() in node_name(n,a).lower()][:20]
 
     @app.get('/api/v1/datasets/{dataset}/periods/{period}/graph')
     def graph(dataset: str,period: str,limit_nodes: int=Query(60,ge=1,le=250),
               min_exposure: float=Query(0,ge=0,allow_inf_nan=False),focus: str|None=None):
         g,s,_=repo.get(dataset,period)
         if focus is not None and focus not in g: raise KeyError('Node not found in selected graph.')
-        order=lambda n:(-s['nodes'][n]['in_strength']-s['nodes'][n]['out_strength'],n)
+        uk_focus = dataset == interbank.DATASET_ID and focus is not None
+        def order(n):
+            if uk_focus:
+                strongest = max(g.get_edge_data(u,v,{}).get('exposure',0)
+                                for u,v in ((focus,n),(n,focus)))
+                return -strongest,n
+            return -s['nodes'][n]['in_strength']-s['nodes'][n]['out_strength'],n
         if focus:
             candidates=set(g.predecessors(focus))|set(g.successors(focus))
             nodes=[focus]+sorted(candidates-{focus},key=order)[:limit_nodes-1]
         else: nodes=sorted(g,key=order)[:limit_nodes]
         chosen=set(nodes)
         eligible=[(u,v,a) for u,v,a in g.edges(data=True) if u in chosen and v in chosen and a['exposure']>=min_exposure]
-        eligible.sort(key=lambda x:(-x[2]['exposure'],x[0],x[1]))
+        eligible.sort(key=lambda x:(uk_focus and focus not in x[:2],-x[2]['exposure'],x[0],x[1]))
         edges=eligible[:400]
         return dict(graph_sha256=g.graph['graph_sha256'],period=period,
             total_nodes=len(g),total_edges=g.number_of_edges(),visible_nodes=len(nodes),visible_edges=len(edges),
             filtered=len(nodes)<len(g) or len(edges)<g.number_of_edges(),
-            filter_description='Top strength nodes or focused neighbors; minimum exposure; highest 400 visible edges.',
+            filter_description=('Strongest direct neighbors first; exposure filter; up to 400 edges, direct links first.'
+                if uk_focus else 'Top strength nodes or focused neighbors; minimum exposure; highest 400 visible edges.'),
             analysis_scope='full_validated_graph',exposure_unit=g.graph['exposure_unit'],
-            nodes=[dict(id=n,label=n,name=g.nodes[n].get('source_metadata',{}).get('country_name',n),**s['nodes'][n]) for n in nodes],
+            nodes=[dict(id=n,label=n,name=node_name(n,g.nodes[n]),**s['nodes'][n]) for n in nodes],
             edges=[dict(id=f'{u}:{v}',source=u,target=v,exposure=a['exposure']) for u,v,a in edges])
 
     @app.get('/api/v1/datasets/{dataset}/periods/{period}/nodes/{node}')
@@ -122,10 +135,17 @@ def create_app(root=None):
         scores={aid:next((r['score'] for r in result['scores'] if r['node_id']==node),None) for aid,result in results.items()}
         connections=sorted([(u,v,a) for u,v,a in g.in_edges(node,data=True)]+
             [(u,v,a) for u,v,a in g.out_edges(node,data=True)],key=lambda x:(-x[2]['exposure'],x[0],x[1]))
+        listed=[]
+        for u,v,a in connections[:100]:
+            item=dict(source=u,target=v,exposure=a['exposure'])
+            if dataset==interbank.DATASET_ID:
+                other=v if u==node else u
+                item['counterparty_name']=node_name(other,g.nodes[other])
+            listed.append(item)
         return dict(node_id=node,attributes=g.nodes[node],statistics=s['nodes'][node],scores=scores,
             exposure_unit=g.graph['exposure_unit'],graph_sha256=g.graph['graph_sha256'],
             neighbors=sorted(set(g.predecessors(node))|set(g.successors(node))),
-            connections=[dict(source=u,target=v,exposure=a['exposure']) for u,v,a in connections[:100]],
+            connections=listed,
             total_connections=len(connections))
 
     @app.get('/api/v1/algorithms')

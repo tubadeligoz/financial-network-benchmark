@@ -85,3 +85,59 @@ dosyayla çalışır; sahte gerçek veri üretmez.
 - Yayımlanmayan hücreler sıfırla tamamlanmaz, ayna yükümlülük kayıtları eklenmez.
 - Stok dönemleri toplanmaz. Dönem karşılaştırmalarında revizyon ve kırılmalar dikkate alınmalıdır.
 - Sermaye/zarar karşılama tamponu bulunmadığından DebtRank girdileri mevcut sayılmaz.
+
+## UK 2023
+
+İsteğe bağlı `uk-interbank-reconstructed` kaynağı BIS ülke ağından ve
+sentetik banka senaryolarından ayrıdır. 80 banka arasındaki 2.209 yönlü
+bağlantı, bilanço hedeflerinden minimum yoğunluk yöntemiyle tahmin edilmiştir.
+Her ok alacaklıdan borçluya gider. Tutarlar GBP cinsindendir ve doğrudan
+gözlemlenmiş kredi işlemlerini temsil etmez. Ağ toplamı yaklaşık 80,83 milyar
+GBP olup bilanço hedeflerinin yaklaşık 417,64 milyon GBP altındadır.
+Bu fark düzeltilmez. Bir penny altındaki pozitif değerler de korunur.
+Strength, Betweenness ve PageRank kullanılabilir. Kaynaktaki sermaye tamponu
+doğrulanmış defter özkaynağı yerine kullanılamaz. Tutarlı başlangıç
+bilançoları da doğrulanamadığından DebtRank devre dışıdır.
+
+### Yerel kurulum
+
+Uygulama bu dosyalar olmadan çalışır. Backend, UK kaynağını yalnızca
+başlatılırken iki dosyayı da bulursa kaydeder. [HEIDIcell kaynak deposunun](https://github.com/HEIDIcell/Interbanl_Risk_New_data)
+[`e500e8c705a72488852683eb5f3ecd5953587565`](https://github.com/HEIDIcell/Interbanl_Risk_New_data/tree/e500e8c705a72488852683eb5f3ecd5953587565)
+sürümünü kullanın. Dashboard kopyalarını kullanmayın. Aşağıdaki ham dosyaları
+düzenlemeden ve satır sonlarını değiştirmeden indirin. Yeniden dağıtım
+koşullarını ayrıca kontrol edin ve CSV'leri Git'e eklemeyin.
+
+| Dosya | Beklenen SHA-256 |
+|---|---|
+| [nodes_2023.csv](https://raw.githubusercontent.com/HEIDIcell/Interbanl_Risk_New_data/e500e8c705a72488852683eb5f3ecd5953587565/01-generate_network_and_node/yearly_network_outputs_Vis/nodes_2023.csv) | `019a6d13de2b7623ef2184aa2b9748f944b5eb42f872e1b3b4dec73936649e94` |
+| [network_2023.csv](https://raw.githubusercontent.com/HEIDIcell/Interbanl_Risk_New_data/e500e8c705a72488852683eb5f3ecd5953587565/01-generate_network_and_node/yearly_network_outputs_Vis/network_2023.csv) | `710a561834fe16dcce6348df3d7cb2aa8664c517cce8ca0b42181982898f99b9` |
+
+Proje kökünden beklenen dizin `data/raw/uk-interbank-reconstructed/2023/` şeklindedir.
+
+```text
+data/raw/uk-interbank-reconstructed/2023/
+├── nodes_2023.csv
+└── network_2023.csv
+```
+
+Proje kökünde PowerShell ile her iki dosyayı da paketlenmiş manifestle karşılaştırın.
+
+```powershell
+$manifest = Get-Content backend/app/datasets/uk_2023.json -Raw | ConvertFrom-Json
+foreach ($name in @("nodes_2023.csv", "network_2023.csv")) {
+    $path = Join-Path "data/raw/uk-interbank-reconstructed/2023" $name
+    $hash = (Get-FileHash -LiteralPath $path -Algorithm SHA256 -ErrorAction Stop).Hash
+    if ($hash -ne $manifest.files.$name.sha256) {
+        throw "SHA-256 uyuşmazlığı: $name"
+    }
+    Write-Output "$name doğrulandı"
+}
+```
+
+İki doğrulama da başarılı olunca [backend'i yeniden başlatın](../README.md#backend-servisini-başlatma)
+ve Datasets ekranında UK 2023'ü seçin. Bilanço farkları nedeniyle
+`warnings` beklenir. Çalışma sırasında dosya kaybolursa, okunamazsa veya
+değişirse kataloğu yenilediğinizde UK dönemi `failed` görünebilir.
+Diğer kaynaklar listelenmeye devam eder. Özgün dosyaları geri yükleyin,
+özetleri tekrar doğrulayın ve backend'i yeniden başlatın.

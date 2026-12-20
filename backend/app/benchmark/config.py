@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 
 from app.algorithms import AlgorithmEngine
+from app.datasets import interbank
 
 
 def positive(value, name):
@@ -48,9 +49,12 @@ def validate_config(config):
     source = c['source']
     kinds = {'bis': {'kind','input','manifest','period','missing_policy','zero_policy','self_loop_policy'},
              'snapshot': {'kind','path'}, 'synthetic': {'kind','generator'},
+             interbank.KIND: {'kind','path','period'},
              'synthetic_financial': {'kind','period'}}
     if source.get('kind') not in kinds or set(source)-kinds[source['kind']]:
         raise ValueError('Unknown source kind/fields.')
+    if source['kind'] == interbank.KIND and (not source.get('path') or source.get('period') != interbank.PERIOD):
+        raise ValueError('UK reconstruction requires a local folder and period 2023.')
     for key in ('input','manifest','path'):
         if key in source: source[key] = str(Path(source[key]).resolve())
     algorithms = c['algorithms']

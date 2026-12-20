@@ -23,7 +23,7 @@ where = ["."]
 include = ["app*"]
 
 [tool.setuptools.package-data]
-"app.datasets" = ["bis_codes.json", "synthetic_banks.json"]
+"app.datasets" = ["bis_codes.json", "synthetic_banks.json", "uk_2023.json"]
 
 [tool.ruff]
 target-version = "py311"

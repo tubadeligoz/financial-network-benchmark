@@ -23,9 +23,9 @@ export interface GraphView {
   analysis_scope: string; nodes: GraphNode[]; edges: GraphEdge[];
 }
 export interface NodeDetail {
-  node_id: string; attributes: { entity_type: string; source_metadata?: { country_name?: string } };
+  node_id: string; attributes: { entity_type: string; source_metadata?: { country_name?: string; bank_name?: string } };
   statistics: NodeStats; scores: Partial<Record<AlgorithmId, number>>; neighbors: string[];
-  connections: { source: string; target: string; exposure: number }[]; total_connections: number; exposure_unit: string;
+  connections: { counterparty_name?: string; source: string; target: string; exposure: number }[]; total_connections: number; exposure_unit: string;
 }
 export interface SummaryStats { count: number; mean: number | null; median: number | null; standard_deviation: number | null; min: number | null; max: number | null }
 export interface Aggregate {

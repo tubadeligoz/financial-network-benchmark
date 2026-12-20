@@ -9,6 +9,7 @@ import copy
 from app.benchmark.source import load_source, identity
 from app.graph.statistics import statistics
 from app.datasets.financial import DATASET_ID, FIXTURE
+from app.datasets import interbank
 from app.datasets.io import read_json_file
 
 
@@ -66,6 +67,11 @@ class Repository:
                     period="2025-Q4",
                 )
             }
+        uk = self.root / "data/raw" / interbank.DATASET_ID / interbank.PERIOD
+        if all((uk / name).is_file() for name in (interbank.NODES, interbank.EDGES)):
+            self.sources[interbank.DATASET_ID] = {
+                interbank.PERIOD: dict(kind=interbank.KIND, period=interbank.PERIOD, path=str(uk))
+            }
         seen = set()
         for folder in (
             sorted((self.root / "experiments").iterdir())
@@ -93,6 +99,9 @@ class Repository:
             paths = (
                 [source["input"], source["manifest"]]
                 if source["kind"] == "bis"
+                else [interbank.MANIFEST, Path(source["path"]) / interbank.NODES,
+                      Path(source["path"]) / interbank.EDGES]
+                if source["kind"] == interbank.KIND
                 else [source["path"]]
                 if source["kind"] == "snapshot"
                 else [FIXTURE]
@@ -113,6 +122,16 @@ class Repository:
                 raise ValueError(
                     "Registered source changed; restart the API before using this dataset."
                 )
+            # A successful stat does not guarantee read access or unchanged contents.
+            if source["kind"] == interbank.KIND and (
+                key in self.cache or self._catalog is not None
+            ):
+                try:
+                    interbank.verified_files(source["path"])
+                except OSError as exc:
+                    raise ValueError(
+                        "UK source unreadable; restore files and restart the API."
+                    ) from exc
 
     def get(self, dataset, period):
         source = self.source(dataset, period)
@@ -134,11 +153,24 @@ class Repository:
 
     def _datasets(self):
         if self._catalog is not None:
-            for dataset, periods in self.sources.items():
+            entries = copy.deepcopy(self._catalog)
+            for entry in entries:
+                dataset = entry["id"]
                 # Verify source signatures without materializing evicted graphs.
-                for period in periods:
-                    self.check_source(dataset, period)
-            return copy.deepcopy(self._catalog)
+                for observation in entry["periods"]:
+                    period = observation["period"]
+                    try:
+                        self.check_source(dataset, period)
+                    except ValueError as exc:
+                        if dataset != interbank.DATASET_ID:
+                            raise
+                        # Only UK 2023 is optional here. Never advertise stale graph metadata.
+                        entry.update(data_kind="unavailable", version="unavailable")
+                        observation.clear()
+                        observation.update(
+                            period=period, validation_status="failed", error=str(exc)
+                        )
+            return entries
         entries = []
         for dataset, periods in self.sources.items():
             observations = []
@@ -161,10 +193,14 @@ class Repository:
             entries.append(
                 dict(
                     id=dataset,
-                    name="BIS Locational Banking Statistics"
+                    name="UK Interbank Network · Reconstructed"
+                    if dataset == interbank.DATASET_ID
+                    else "BIS Locational Banking Statistics"
                     if dataset == "bis-lbs"
                     else ("Synthetic demo · 3 nodes" if dataset == "synthetic-demo" else dataset),
-                    source="BIS"
+                    source="HEIDIcell · BvD balance sheets · Minimum density"
+                    if dataset == interbank.DATASET_ID
+                    else "BIS"
                     if good.get("data_kind") == "observed_aggregate"
                     else "Explicitly synthetic fixture / generator",
                     data_kind=good.get("data_kind", "unavailable"),
