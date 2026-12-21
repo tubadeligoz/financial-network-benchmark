@@ -1,14 +1,43 @@
-"""Prepare Turkish public documentation without publishing or assigning a license."""
+"""Yayınlama veya lisans kararı vermeden Türkçe yayın belgelerini hazırlar."""
+
+from __future__ import annotations
+
 import json
 from pathlib import Path
-root=Path(__file__).resolve().parents[1]
-p=root/'README.md'
-s=p.read_text(encoding='utf-8-sig')
-headings={'1. Project Overview':'Projenin Amacı','2. Research Objectives':'Araştırma Soruları','3. Features':'Projenin Özellikleri','4. Technology Stack':'Teknolojiler','5. Architecture':'Sistem Mimarisi','6. Installation':'Kurulum Rehberi','7. Dataset Setup':'Veri Setleri ve Hazırlama','8. Running the Backend':'Backend Servisini Başlatma','9. Running the Frontend':'Web Arayüzünü Başlatma','10. Running Benchmarks':'Performans Karşılaştırması','11. Reproducing Experiments':'Deneylerin Yeniden Üretilmesi','12. Test Instructions':'Testler ve Kurulum Doğrulama','13. Project Limitations':'Bilinen Sınırlamalar','14. References':'Kullanılan Kaynaklar ve Atıf','15. License Information':'Lisans'}
-for old,new in headings.items():s=s.replace('## '+old,'## '+new)
-s=s.replace('# Financial Network Benchmark\n','# Financial Network Benchmark\n\n**Finansal Ağlarda Graf Tabanlı Darboğaz Tespiti ve Algoritma Performans Analizi**\n',1)
-s=s.replace('Tüm','Tüm')
-s+='''
+from typing import Any
+
+
+def main() -> None:
+    """Açık çalıştırıldığında Türkçe yayın belgelerini hazırlar; import sırasında dosya değiştirmez."""
+    root = Path(__file__).resolve().parents[1]
+    artifact_path = root / "README.md"
+    summary = artifact_path.read_text(encoding="utf-8-sig")
+    headings = {
+        "1. Project Overview": "Projenin Amacı",
+        "2. Research Objectives": "Araştırma Soruları",
+        "3. Features": "Projenin Özellikleri",
+        "4. Technology Stack": "Teknolojiler",
+        "5. Architecture": "Sistem Mimarisi",
+        "6. Installation": "Kurulum Rehberi",
+        "7. Dataset Setup": "Veri Setleri ve Hazırlama",
+        "8. Running the Backend": "Backend Servisini Başlatma",
+        "9. Running the Frontend": "Web Arayüzünü Başlatma",
+        "10. Running Benchmarks": "Performans Karşılaştırması",
+        "11. Reproducing Experiments": "Deneylerin Yeniden Üretilmesi",
+        "12. Test Instructions": "Testler ve Kurulum Doğrulama",
+        "13. Project Limitations": "Bilinen Sınırlamalar",
+        "14. References": "Kullanılan Kaynaklar ve Atıf",
+        "15. License Information": "Lisans",
+    }
+    for old, new in headings.items():
+        summary = summary.replace("## " + old, "## " + new)
+    summary = summary.replace(
+        "# Financial Network Benchmark\n",
+        "# Financial Network Benchmark\n\n**Finansal Ağlarda Graf Tabanlı Darboğaz Tespiti ve Algoritma Performans Analizi**\n",
+        1,
+    )
+    summary = summary.replace("Tüm", "Tüm")
+    summary += """
 
 ## Araştırma Sorularının Kapsamı
 
@@ -174,15 +203,33 @@ oluşturulmuş gibi sunulmaz; BIS'in yayımladığı ülke toplamları grafa yan
 Türkçe [katkı rehberini](CONTRIBUTING.md) izleyin. Onaylı ekip/yazar bilgileri ve
 nihai kod lisansı yayın öncesi tamamlanacaktır. `CITATION.cff` bu bilgiler gelene kadar
 açıkça işaretlenmiş bir taslaktır; bireysel katkılar veya yazarlar tahmin edilmez.
-'''
-if '## Araştırma Sorularının Kapsamı' not in p.read_text(encoding='utf-8-sig'):
- p.write_text(s,encoding='utf-8')
-# Public documentation copies are redacted; original local experiment files remain intact.
-def clean(v):
- if isinstance(v,str):return v.replace(str(root),'<PROJECT_ROOT>').replace(root.as_posix(),'<PROJECT_ROOT>').replace(str(Path.home()),'<USER_HOME>').replace(Path.home().as_posix(),'<USER_HOME>')
- if isinstance(v,list):return [clean(x) for x in v]
- if isinstance(v,dict):return {k:clean(x) for k,x in v.items()}
- return v
-for path in (root/'docs').glob('*.json'):
- value=json.loads(path.read_text(encoding='utf-8-sig'));path.write_text(json.dumps(clean(value),ensure_ascii=False,indent=2),encoding='utf-8')
-print('Turkish public README prepared; local paths redacted from documentation JSON copies.')
+"""
+    if "## Araştırma Sorularının Kapsamı" not in artifact_path.read_text(encoding="utf-8-sig"):
+        artifact_path.write_text(summary, encoding="utf-8")
+
+    # Yalnız belge kopyalarındaki yerel yollar temizlenir; asıl deney dosyaları korunur.
+    def clean(field_value: Any) -> Any:
+        """field_value içindeki yerel mutlak yolları yayın için temizleyen yeni değer döndürür.
+
+        Skor, ölçüm veya parametre değerleri kalibrasyon amacıyla değiştirilmez."""
+        if isinstance(field_value, str):
+            return (
+                field_value.replace(str(root), "<PROJECT_ROOT>")
+                .replace(root.as_posix(), "<PROJECT_ROOT>")
+                .replace(str(Path.home()), "<USER_HOME>")
+                .replace(Path.home().as_posix(), "<USER_HOME>")
+            )
+        if isinstance(field_value, list):
+            return [clean(item) for item in field_value]
+        if isinstance(field_value, dict):
+            return {field_name: clean(item) for field_name, item in field_value.items()}
+        return field_value
+
+    for path in (root / "docs").glob("*.json"):
+        value = json.loads(path.read_text(encoding="utf-8-sig"))
+        path.write_text(json.dumps(clean(value), ensure_ascii=False, indent=2), encoding="utf-8")
+    print("Turkish public README prepared; local paths redacted from documentation JSON copies.")
+
+
+if __name__ == "__main__":
+    main()

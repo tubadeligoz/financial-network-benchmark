@@ -367,7 +367,10 @@ Ortam, donanım, sürümler ve kaynak hash'leri rapor kayıtlarında korunur. Ra
 
 ## Kullanılmayan Veri Adayları
 
-AI4Risk ve HEIDIcell başlangıç adaylarıydı; mevcut uygulamada kullanılmazlar.
+AI4Risk başlangıç adaylarından biridir ve mevcut uygulamada kullanılmaz.
+HEIDIcell kaynağının sabit sürümündeki UK 2023 yeniden yapılandırılmış ağı ise
+isteğe bağlı yerel veri kaynağı olarak desteklenir; gözlemlenmiş BIS verisinden
+ve sentetik banka senaryolarından ayrı tutulur.
 Birincil gerçek kaynak BIS LBS'dir. Banka ilişkileri bilanço verisinden yeniden
 oluşturulmuş gibi sunulmaz; BIS'in yayımladığı ülke toplamları grafa yansıtılır.
 

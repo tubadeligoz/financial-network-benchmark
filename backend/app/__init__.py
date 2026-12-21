@@ -1,1 +1,1 @@
-"""Financial Network Benchmark: Phase 1 only."""
+"""Financial Network Benchmark araştırma altyapısı."""

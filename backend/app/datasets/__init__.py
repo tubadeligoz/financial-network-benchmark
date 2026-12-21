@@ -1,1 +1,1 @@
-"""Source adapters and local table loading."""
+"""Kaynağa özgü adaptörler ve yerel tablo yükleme araçları."""

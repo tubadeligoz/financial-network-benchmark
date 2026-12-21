@@ -93,12 +93,8 @@ def test_cached_uk_failure_is_isolated(tmp_path, failure, monkeypatch):
         assert period["validation_status"] == "failed" and "graph_sha256" not in period
         if failure == "same_stat":
             assert "SHA-256" in period["error"]
-        assert (
-            client.get(f"{url}/{uk.DATASET_ID}/periods/2023/graph").status_code == 422
-        )
-        assert (
-            client.get(f"{url}/synthetic-demo/periods/2025-Q4/graph").status_code == 200
-        )
+        assert client.get(f"{url}/{uk.DATASET_ID}/periods/2023/graph").status_code == 422
+        assert client.get(f"{url}/synthetic-demo/periods/2025-Q4/graph").status_code == 200
 
 
 def test_reject_unpinned_files(tmp_path):
@@ -131,12 +127,9 @@ def test_uk_validation_and_rankings():
     assert report["exposure_gbp"] == pytest.approx(80827542052.90831, abs=0.001)
     for key in ("interbank_asset_target", "scaled_liability_target"):
         assert report[key]["gap_gbp"] == pytest.approx(417643284.68, abs=0.01)
-    assert (
-        min(a["exposure"] for _, _, a in graph.edges(data=True)) == 1.16415321826935e-10
-    )
+    assert min(a["exposure"] for _, _, a in graph.edges(data=True)) == 1.16415321826935e-10
     assert all(
-        math.isfinite(a["exposure"]) and a["exposure"] > 0
-        for _, _, a in graph.edges(data=True)
+        math.isfinite(a["exposure"]) and a["exposure"] > 0 for _, _, a in graph.edges(data=True)
     )
     assert graph["b1"]["b19"]["exposure"] == 436217117.337399
     engine = AlgorithmEngine()
@@ -161,9 +154,7 @@ def test_bad_direction_and_duplicates():
     with pytest.raises(ValueError, match="duplicate UK bank"):
         uk.build_interbank(manifest, nodes + nodes[:1], edges)
     with pytest.raises(ValueError, match="direction"):
-        uk.build_interbank(
-            manifest, nodes, [dict(edges[0], exposure_direction="reversed")]
-        )
+        uk.build_interbank(manifest, nodes, [dict(edges[0], exposure_direction="reversed")])
     with pytest.raises(ValueError, match="duplicate edge"):
         uk.build_interbank(manifest, nodes, edges[:1] * 2)
 
@@ -197,10 +188,7 @@ def test_uk_api(tmp_path):
             ).status_code
             == 422
         )
-        assert any(
-            n["node_id"] == "b19"
-            for n in client.get(prefix + "/search?q=barclays").json()
-        )
+        assert any(n["node_id"] == "b19" for n in client.get(prefix + "/search?q=barclays").json())
         node = client.get(prefix + "/nodes/b19").json()
         assert node["total_connections"] == 158 and len(node["connections"]) == 100
         assert node["connections"][0]["counterparty_name"]

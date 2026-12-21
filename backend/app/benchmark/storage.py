@@ -1,21 +1,34 @@
-"""Portable source evidence for new benchmark runs; no raw or secret files."""
+"""Yeni deneyler için taşınabilir kod kanıtı; ham veya gizli veri arşivlenmez."""
+
+from __future__ import annotations
 
 import hashlib
-from pathlib import Path
 import zipfile
+from pathlib import Path
 
 from app.datasets.io import write_json
 
 
 def archive_source(run: Path) -> dict[str, str]:
+    """run dizinine yalnız kod ve manifestleri deterministik ZIP olarak arşivler.
+
+    Döndürür: Göreli arşiv/manifest yolları ve SHA-256. Ham finansal veri veya
+    secret dosyası eklenmez; kalıcı okuma/yazma hataları üst katmana yayılır."""
     backend = Path(__file__).resolve().parents[2]
     project = backend.parent
-    files = sorted(p for p in (backend / "app").rglob("*") if p.suffix in (".py", ".json"))
+    files = sorted(
+        source_path
+        for source_path in (backend / "app").rglob("*")
+        if source_path.suffix in (".py", ".json")
+    )
     files += [backend / "pyproject.toml", backend / "requirements-lock.txt"]
     files += [
-        p
-        for p in (project / "frontend/package.json", project / "frontend/package-lock.json")
-        if p.exists()
+        source_path
+        for source_path in (
+            project / "frontend/package.json",
+            project / "frontend/package-lock.json",
+        )
+        if source_path.exists()
     ]
     manifest = {}
     target = run / "source-code.zip"

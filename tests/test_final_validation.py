@@ -1,14 +1,13 @@
 """Regressions found by the Phase 6 quality audit. All fixtures are synthetic."""
 
+import shutil
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-import shutil
 
 import pytest
-
 from app.api.repository import Repository
 from app.core.models import DataError
-from app.datasets.io import read_manifest, write_json, read_json_file
+from app.datasets.io import read_json_file, read_manifest, write_json
 
 
 def test_atomic_json_never_publishes_partial_or_invalid_document(tmp_path):

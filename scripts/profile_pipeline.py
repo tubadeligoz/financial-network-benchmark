@@ -1,24 +1,31 @@
-"""Repeatable diagnostic timings, separate from isolated scientific benchmark trials."""
+"""İzole bilimsel denemelerden ayrı tutulan tekrarlanabilir tanısal profilleme."""
+
+from __future__ import annotations
 
 import argparse
-from contextlib import contextmanager
 import hashlib
 import json
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from time import perf_counter
+from typing import Any
 
 import psutil
-from fastapi.testclient import TestClient
-
 from app.algorithms import AlgorithmEngine
 from app.api.main import create_app
 from app.benchmark.manager import environment, summarize
-from app.benchmark.source import load_source, identity
+from app.benchmark.source import identity, load_source
+from app.core.enums import MissingValuePolicy
 from app.datasets.bis import load_bis
 from app.graph.builder import build_graph, graph_payload
+from fastapi.testclient import TestClient
 
 
-def measure(function, repeat):
+def measure(function: Callable[[], Any], repeat: int) -> tuple[dict[str, Any], Any]:
+    """function çağrısını repeat kez tanısal ölçüp süre özeti ve son değeri döndürür.
+
+    Bu süreç içi profil, izole bilimsel benchmark serisiyle birleştirilmez; hata yayılır."""
     durations = []
     value = None
     for _ in range(repeat):
@@ -28,8 +35,11 @@ def measure(function, repeat):
     return dict(seconds=durations, summary=summarize(durations)), value
 
 
-def profile(root, repeat):
-    sources = [
+def profile(root: Path, repeat: int) -> dict[str, Any]:
+    """root kaynaklarında repeat tanısal yükleme/hesaplama/serileştirme profili döndürür.
+
+    Gerçek veri yalnız mevcutsa kullanılır; başarısız algoritma RuntimeError verir."""
+    sources: list[tuple[str, dict[str, Any]]] = [
         ("synthetic-banks", dict(kind="synthetic_financial", period="synthetic-T0")),
         (
             "synthetic-1000",
@@ -55,13 +65,16 @@ def profile(root, repeat):
     for name, source in sources:
         loading, loaded = measure(lambda: load_source(source), repeat)
         graph = loaded[0]
-        record = dict(
+        record: dict[str, Any] = dict(
             case=name, identity=identity(graph), source=source, load_validate_build=loading
         )
         if source["kind"] == "bis":
             validation, data = measure(
                 lambda: load_bis(
-                    source["input"], source["manifest"], source["period"], missing_policy="exclude"
+                    source["input"],
+                    source["manifest"],
+                    source["period"],
+                    missing_policy=MissingValuePolicy.EXCLUDE,
                 ),
                 repeat,
             )
@@ -80,7 +93,8 @@ def profile(root, repeat):
             kernels = []
 
             @contextmanager
-            def boundary():
+            def boundary() -> Iterator[None]:
+                """Tanısal compute süresini kernel listesine ekleyen bağlam yöneticisidir."""
                 start = perf_counter()
                 yield
                 kernels.append(perf_counter() - start)

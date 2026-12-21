@@ -1,3 +1,4 @@
+/** Yerel API isteği yapıp T sözleşmesine göre döndürür. HTTP/JSON hataları çağırana yayılır; T çalışma anı şema doğrulaması değildir. */
 export async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
   const response = await fetch(`/api/v1${path}`, {
     ...options, headers: { 'Content-Type': 'application/json', 'X-FNB-Client': 'local-web', ...options.headers },
@@ -9,7 +10,11 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
   }
   return response.json() as Promise<T>;
 }
-export const base = (dataset: string, period: string) => `/datasets/${encodeURIComponent(dataset)}/periods/${encodeURIComponent(period)}`;
-export const post = <T>(path: string, data: unknown) => api<T>(path, { method: 'POST', body: JSON.stringify(data) });
-export const fmt = (value: number | null | undefined, digits = 2) => value == null ? 'Not calculated' : value !== 0 && Math.abs(value) < 10 ** -digits ? value.toExponential(2) : new Intl.NumberFormat('en', { maximumFractionDigits: digits }).format(value);
+/** Veri seti ve dönemi URL bileşeni olarak kodlayıp kayıtlı kaynak yolunu üretir. */
+export const datasetPeriodPath = (dataset: string, period: string) => `/datasets/${encodeURIComponent(dataset)}/periods/${encodeURIComponent(period)}`;
+/** Veriyi JSON POST isteğiyle gönderir; kaynak parametreleri sunucuda ayrıca doğrulanır. */
+export const postJson = <T>(path: string, data: unknown) => api<T>(path, { method: 'POST', body: JSON.stringify(data) });
+/** Eksik değeri hesaplanmadı olarak, çok küçük gerçek değeri bilimsel gösterimle biçimlendirir. */
+export const formatNumber = (value: number | null | undefined, digits = 2) => value == null ? 'Not calculated' : value !== 0 && Math.abs(value) < 10 ** -digits ? value.toExponential(2) : new Intl.NumberFormat('en', { maximumFractionDigits: digits }).format(value);
+/** Bilinmeyen hata girdisinden kullanıcıya gösterilebilir açıklama döndürür. */
 export const errorText = (error: unknown) => error instanceof Error ? error.message : 'The request could not be completed.';

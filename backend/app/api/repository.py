@@ -1,35 +1,56 @@
-"""Only registered local sources and opaque experiment IDs are exposed to clients."""
+"""İstemciye yalnız kayıtlı yerel kaynakları ve opak deney kimliklerini sunar."""
 
+from __future__ import annotations
+
+import copy
 import hashlib
-from pathlib import Path
+import logging
 import threading
 from collections import OrderedDict
-import copy
+from pathlib import Path
+from typing import Any
 
-from app.benchmark.source import load_source, identity
-from app.graph.statistics import statistics
-from app.datasets.financial import DATASET_ID, FIXTURE
+import networkx as nx
+
+from app.benchmark.source import identity, load_source
 from app.datasets import interbank
+from app.datasets.financial import DATASET_ID, FIXTURE
 from app.datasets.io import read_json_file
+from app.graph.statistics import statistics
+
+logger = logging.getLogger(__name__)
 
 
-def read_json(path):
+def read_json(path: str | Path) -> Any:
+    """path yerel JSON'unu döndürür; isteğe bağlı kayıt okunamıyorsa None döner.
+
+    Kalıcı bozuk/erişilemeyen kayıt loglanır; eksik dosya geçerli sonuç gibi üretilmez."""
     try:
         return read_json_file(path)
-    except (OSError, ValueError):
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError) as exc:
+        logger.warning("Cannot read optional local JSON artifact %s: %s", path, exc)
         return None
 
 
 class Repository:
-    def __init__(self, root):
+    """Kayıtlı yerel kaynakları ve sınırlı graf/sonuç önbelleklerini yönetir."""
+
+    def __init__(self, root: str | Path) -> None:
+        """root kaynak kataloğunu mevcut dosya ve dönem alanlarından kurar.
+
+        Dosya adına bakarak dönem veya kaynak finansal alanı tahmin edilmez."""
         self.root = Path(root).resolve()
         self.web = self.root / "data/processed/web"
-        self.sources = {}
-        self.cache = OrderedDict()
-        self._catalog = None
-        self._artifact_cache = OrderedDict()
-        self._source_signatures = {}
-        self._hash_keys = {}
+        self.sources: dict[str, dict[str, dict[str, Any]]] = {}
+        self.cache: OrderedDict[
+            tuple[str, str], tuple[nx.DiGraph, dict[str, Any], dict[str, Any]]
+        ] = OrderedDict()
+        self._catalog: list[dict[str, Any]] | None = None
+        self._artifact_cache: OrderedDict[Path, tuple[tuple[int, int], Any]] = OrderedDict()
+        self._source_signatures: dict[tuple[str, str], tuple[tuple[str, int, int], ...]] = {}
+        self._hash_keys: dict[str, str] = {}
         self.lock = threading.RLock()
         periods = read_json(FIXTURE)["periods"]
         self.sources[DATASET_ID] = {
@@ -43,7 +64,7 @@ class Repository:
                 or not (folder / "observations.csv").exists()
             ):
                 continue
-            # Period is read from the actual file, never inferred solely from its filename.
+            # Dönem dosya adından tahmin edilmez; gerçek TIME_PERIOD alanından okunur.
             import csv
 
             with (folder / "observations.csv").open(encoding="utf-8-sig") as stream:
@@ -67,10 +88,12 @@ class Repository:
                     period="2025-Q4",
                 )
             }
-        uk = self.root / "data/raw" / interbank.DATASET_ID / interbank.PERIOD
-        if all((uk / name).is_file() for name in (interbank.NODES, interbank.EDGES)):
+        uk_folder = self.root / "data/raw" / interbank.DATASET_ID / interbank.PERIOD
+        if all((uk_folder / name).is_file() for name in (interbank.NODES, interbank.EDGES)):
             self.sources[interbank.DATASET_ID] = {
-                interbank.PERIOD: dict(kind=interbank.KIND, period=interbank.PERIOD, path=str(uk))
+                interbank.PERIOD: dict(
+                    kind=interbank.KIND, period=interbank.PERIOD, path=str(uk_folder)
+                )
             }
         seen = set()
         for folder in (
@@ -87,20 +110,27 @@ class Repository:
             seen.add(fingerprint)
             self.sources[folder.name] = {"synthetic": config["source"]}
 
-    def source(self, dataset, period):
+    def source(self, dataset: str, period: str) -> dict[str, Any]:
+        """dataset/period kaynak ayarını döndürür; kayıt yoksa KeyError oluşturur."""
         try:
             return self.sources[dataset][period]
         except KeyError:
             raise KeyError("Dataset or period is not registered in this local workspace.")
 
-    def check_source(self, dataset, period):
+    def check_source(self, dataset: str, period: str) -> None:
+        """dataset/period kaynak değişimini kontrol eder; eksik/değişmiş girdide ValueError verir.
+
+        Önbellekteki eski graf yeni kaynak dosyası için geçerli kabul edilmez."""
         source = self.source(dataset, period)
         with self.lock:
             paths = (
                 [source["input"], source["manifest"]]
                 if source["kind"] == "bis"
-                else [interbank.MANIFEST, Path(source["path"]) / interbank.NODES,
-                      Path(source["path"]) / interbank.EDGES]
+                else [
+                    interbank.MANIFEST,
+                    Path(source["path"]) / interbank.NODES,
+                    Path(source["path"]) / interbank.EDGES,
+                ]
                 if source["kind"] == interbank.KIND
                 else [source["path"]]
                 if source["kind"] == "snapshot"
@@ -110,7 +140,12 @@ class Repository:
             )
             try:
                 signature = tuple(
-                    (str(p), Path(p).stat().st_mtime_ns, Path(p).stat().st_size) for p in paths
+                    (
+                        str(artifact_path),
+                        Path(artifact_path).stat().st_mtime_ns,
+                        Path(artifact_path).stat().st_size,
+                    )
+                    for artifact_path in paths
                 )
             except OSError as exc:
                 raise ValueError(
@@ -122,7 +157,7 @@ class Repository:
                 raise ValueError(
                     "Registered source changed; restart the API before using this dataset."
                 )
-            # A successful stat does not guarantee read access or unchanged contents.
+            # Başarılı stat, okuma iznini veya içeriğin değişmediğini tek başına kanıtlamaz.
             if source["kind"] == interbank.KIND and (
                 key in self.cache or self._catalog is not None
             ):
@@ -133,7 +168,10 @@ class Repository:
                         "UK source unreadable; restore files and restart the API."
                     ) from exc
 
-    def get(self, dataset, period):
+    def get(self, dataset: str, period: str) -> tuple[nx.DiGraph, dict[str, Any], dict[str, Any]]:
+        """dataset/period için doğrulanmış graf, istatistik ve rapor üçlüsünü döndürür.
+
+        Kaynak hataları yayılır; kilit ve LRU sınırı paralel erişimde tutarlılığı korur."""
         source = self.source(dataset, period)
         with self.lock:
             self.check_source(dataset, period)
@@ -147,16 +185,20 @@ class Repository:
             self.cache.move_to_end((dataset, period))
             return self.cache[dataset, period]
 
-    def datasets(self):
+    def datasets(self) -> list[dict[str, Any]]:
+        """Kaynak listesinin bağımsız kopyasını kilit altında döndürür."""
         with self.lock:
             return self._datasets()
 
-    def _datasets(self):
+    def _datasets(self) -> list[dict[str, Any]]:
+        """Kaynak kataloğunu doğrulayarak döndürür; isteğe bağlı UK hatasını kaydına yazar.
+
+        UK kaydı bozuksa diğer veri kaynakları gizlenmez; eski UK grafı sunulmaz."""
         if self._catalog is not None:
             entries = copy.deepcopy(self._catalog)
             for entry in entries:
                 dataset = entry["id"]
-                # Verify source signatures without materializing evicted graphs.
+                # Önbellekten çıkan büyük grafı tekrar kurmadan kaynak imzalarını kontrol eder.
                 for observation in entry["periods"]:
                     period = observation["period"]
                     try:
@@ -164,7 +206,7 @@ class Repository:
                     except ValueError as exc:
                         if dataset != interbank.DATASET_ID:
                             raise
-                        # Only UK 2023 is optional here. Never advertise stale graph metadata.
+                        # Yalnız UK 2023 isteğe bağlıdır; eski graf metadatası güncel gibi sunulmaz.
                         entry.update(data_kind="unavailable", version="unavailable")
                         observation.clear()
                         observation.update(
@@ -176,20 +218,24 @@ class Repository:
             observations = []
             for period in sorted(periods):
                 try:
-                    g, s, v = self.get(dataset, period)
+                    validated_graph, graph_statistics, validation_report = self.get(dataset, period)
                     observations.append(
                         dict(
                             period=period,
-                            **identity(g),
-                            validation_status="warnings" if v.get("issues") else "valid",
-                            warning_count=len(v.get("issues", [])),
+                            **identity(validated_graph),
+                            validation_status="warnings"
+                            if validation_report.get("issues")
+                            else "valid",
+                            warning_count=len(validation_report.get("issues", [])),
                         )
                     )
                 except (ValueError, OSError) as exc:
                     observations.append(
                         dict(period=period, validation_status="failed", error=str(exc))
                     )
-            good = next((o for o in observations if "dataset_id" in o), {})
+            good = next(
+                (observation for observation in observations if "dataset_id" in observation), {}
+            )
             entries.append(
                 dict(
                     id=dataset,
@@ -211,8 +257,10 @@ class Repository:
         self._catalog = entries
         return copy.deepcopy(entries)
 
-    def artifact(self, path):
-        """Cache bounded small completed artifacts; stat keys detect new results."""
+    def artifact(self, path: str | Path) -> Any:
+        """path tamamlanmış JSON kaydını boyut/LRU sınırıyla önbelleğe alıp döndürür.
+
+        Değişen dosya stat bilgisi önbelleği geçersiz kılar; okunamıyorsa None döner."""
         path = Path(path)
         try:
             stat = path.stat()
@@ -227,13 +275,15 @@ class Repository:
                 self._artifact_cache.move_to_end(path)
                 return cached[1]
             value = read_json(path)
-            if value is None: return None
+            if value is None:
+                return None
             self._artifact_cache[path] = (signature, value)
             while len(self._artifact_cache) > 64:
                 self._artifact_cache.popitem(last=False)
             return value
 
-    def experiments(self):
+    def experiments(self) -> list[dict[str, Any]]:
+        """Yerel summary dosyalarını opak kimlik ve değişiklik sırasıyla döndürür."""
         records = []
         for path in (self.root / "experiments").glob("*/runs/*/summary.json"):
             summary = self.artifact(path)
@@ -245,15 +295,19 @@ class Repository:
             records.append(
                 dict(id=opaque, path=path.parent, summary=summary, modified=path.stat().st_mtime)
             )
-        return sorted(records, key=lambda x: x["modified"], reverse=True)
+        return sorted(records, key=lambda record: record["modified"], reverse=True)
 
-    def experiment(self, experiment_id):
-        item = next((r for r in self.experiments() if r["id"] == experiment_id), None)
+    def experiment(self, experiment_id: str) -> dict[str, Any]:
+        """experiment_id kaydını döndürür; bilinmeyen kimlikte KeyError oluşturur."""
+        item = next(
+            (record for record in self.experiments() if record["id"] == experiment_id), None
+        )
         if not item:
             raise KeyError("Experiment not found.")
         return item
 
-    def results(self, experiment_id, limit=20):
+    def results(self, experiment_id: str, limit: int = 20) -> dict[str, Any]:
+        """experiment_id sıralamalarını ilk limit düğüm ve tam kapsam bilgisiyle döndürür."""
         item = self.experiment(experiment_id)
         rankings = {}
         for file in (item["path"] / "rankings").glob("*.json"):
@@ -275,20 +329,24 @@ class Repository:
             dataset_key=self.key_for_hash(item["summary"]["graph"]["graph_sha256"]),
         )
 
-    def key_for_hash(self, fingerprint):
+    def key_for_hash(self, fingerprint: str) -> str | None:
+        """fingerprint ile kayıtlı veri seti anahtarını, eşleşme yoksa None döndürür."""
         if fingerprint not in self._hash_keys:
             self.datasets()
         return self._hash_keys.get(fingerprint)
 
-    def analyses(self, fingerprint):
+    def analyses(self, fingerprint: str) -> dict[str, Any]:
+        """fingerprint ile eşleşen tamamlanmış skorları döndürür; graf sürümleri karışmaz."""
         paths = list((self.web / "analyses" / fingerprint).glob("*.json"))
         paths += list((self.root / "data/processed/phase2").glob("*.json"))
-        # Actual completed benchmark rankings are also valid computed analyses.
+        # Tamamlanmış gerçek benchmark sıralamaları da hesaplanmış analiz kaydıdır.
         for item in self.experiments():
             if item["summary"]["graph"]["graph_sha256"] == fingerprint:
                 paths += list((item["path"] / "rankings").glob("*.json"))
         found = {}
-        for path in sorted(paths, key=lambda p: p.stat().st_mtime, reverse=True):
+        for path in sorted(
+            paths, key=lambda artifact_path: artifact_path.stat().st_mtime, reverse=True
+        ):
             result = self.artifact(path)
             if (
                 not result
@@ -297,15 +355,17 @@ class Repository:
             ):
                 continue
             aid = result["algorithm_id"]
-            p = result["parameters"]
-            if aid == "strength" and p.get("sort_by") != "total_strength":
+            artifact_path = result["parameters"]
+            if aid == "strength" and artifact_path.get("sort_by") != "total_strength":
                 continue
-            if aid == "betweenness" and (p.get("mode") != "unweighted" or p.get("k") is not None):
+            if aid == "betweenness" and (
+                artifact_path.get("mode") != "unweighted" or artifact_path.get("k") is not None
+            ):
                 continue
-            if aid == "pagerank" and not p.get("weighted"):
+            if aid == "pagerank" and not artifact_path.get("weighted"):
                 continue
             if aid == "debtrank":
-                continue  # Scenario identity must be selected explicitly, never "latest".
+                continue  # Senaryo kimliği açıkça seçilmelidir; son kayıt olduğu varsayılamaz.
             if aid not in found:
                 found[aid] = result
         return found

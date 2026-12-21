@@ -1,1 +1,1 @@
-"""Validated exposure graphs and descriptive statistics."""
+"""Doğrulanmış maruziyet grafları ve tanımlayıcı istatistikler."""

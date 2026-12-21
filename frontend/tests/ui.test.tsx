@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import App from '../src/App';
 import { Benchmarks } from '../src/pages/Benchmarks';
 import { Status, JobStatus } from '../src/components/States';
-import { api, fmt } from '../src/api/client';
+import { api, formatNumber } from '../src/api/client';
 import { datasets, queued, financialEligibility } from './synthetic-fixtures';
 import { StressAnalysis } from '../src/components/StressAnalysis';
 afterEach(()=>{cleanup();vi.unstubAllGlobals();vi.restoreAllMocks();});
@@ -13,7 +13,7 @@ describe('research UI contracts',()=>{
     const view=render(<Status loading/>);expect(screen.getByRole('status')).toHaveTextContent('Loading');
     view.rerender(<Status empty="No experiments recorded."/>);expect(screen.getByText('No experiments recorded.')).toBeVisible();
     view.rerender(<Status error="Source file unavailable"/>);expect(screen.getByRole('alert')).toHaveTextContent('Source file unavailable');
-    expect(fmt(null)).toBe('Not calculated');expect(fmt(0)).toBe('0');
+    expect(formatNumber(null)).toBe('Not calculated');expect(formatNumber(0)).toBe('0');
   });
   it('keeps actual job statuses, progress and result links',async()=>{
     const onResults=vi.fn();const view=render(<JobStatus job={queued}/>);expect(screen.getByRole('status')).toHaveTextContent('Job queued');

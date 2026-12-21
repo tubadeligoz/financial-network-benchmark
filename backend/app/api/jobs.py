@@ -1,118 +1,184 @@
+from __future__ import annotations
+
+import logging
 import os
-from pathlib import Path
 import queue
 import subprocess
 import sys
 import threading
 import time
 import uuid
-import logging
+from pathlib import Path
+from typing import Any
 
 from app.api.repository import read_json
-from app.benchmark.manager import stop_process_tree, THREAD_LIMITS
+from app.benchmark.manager import THREAD_LIMITS, stop_process_tree
 from app.datasets.io import write_json
 
-logger=logging.getLogger(__name__)
+logger = logging.getLogger(__name__)
 
 
 class Jobs:
-    def __init__(self, root):
-        self.root=Path(root)
-        self.folder=self.root/'data/processed/web/jobs'
-        self.queue=queue.Queue()
-        self.jobs={}
-        self.lock=threading.RLock()
-        self.stop=threading.Event()
-        self.thread=None
+    """Yerel işleri sınırlı kuyrukta seri yürütür ve durumlarını atomik dosyalarda tutar."""
 
-    def start(self):
-        for path in self.folder.glob('*/status.json'):
-            job=read_json(path)
-            if not job: continue
-            if job['status'] in ('queued','running'):
-                job.update(status='failed',error='API restarted before completion; job was not resumed.')
-                write_json(path,job)
-            self.jobs[job['id']]=job
-        self.thread=threading.Thread(target=self.loop,daemon=True)
+    def __init__(self, root: str | Path) -> None:
+        """root altında iş yollarını ve kilitleri hazırlar; henüz süreç başlatmaz."""
+        self.root = Path(root)
+        self.folder = self.root / "data/processed/web/jobs"
+        self.queue: queue.Queue[str] = queue.Queue()
+        self.jobs: dict[str, dict[str, Any]] = {}
+        self.lock = threading.RLock()
+        self.stop = threading.Event()
+        self.thread: threading.Thread | None = None
+
+    def start(self) -> None:
+        """Yarım kalan işleri başarısız işaretler ve kuyruk thread'ini başlatır.
+
+        Önceki iş başarıyla sürdürülmüş gibi gösterilmez; kalıcı IO hataları yayılır."""
+        for path in self.folder.glob("*/status.json"):
+            job = read_json(path)
+            if not job:
+                continue
+            if job["status"] in ("queued", "running"):
+                job.update(
+                    status="failed", error="API restarted before completion; job was not resumed."
+                )
+                write_json(path, job)
+            self.jobs[job["id"]] = job
+        self.thread = threading.Thread(target=self.loop, daemon=True)
         self.thread.start()
 
-    def close(self):
+    def close(self) -> None:
+        """Etkin işleri iptal işaretleyip izleyicinin kapanmasını sınırlı süre bekler."""
         self.stop.set()
         with self.lock:
             for job in self.jobs.values():
-                if job['status'] in ('queued','running'):
-                    job['cancel_requested']=True
-                    if job['status']=='queued': job['status']='cancelled'
+                if job["status"] in ("queued", "running"):
+                    job["cancel_requested"] = True
+                    if job["status"] == "queued":
+                        job["status"] = "cancelled"
                     self.save(job)
-        if self.thread: self.thread.join(timeout=8)
+        if self.thread:
+            self.thread.join(timeout=8)
 
-    def save(self, job):
-        write_json(self.folder/job['id']/'status.json',job)
+    def save(self, job: dict[str, Any]) -> None:
+        """job durumunu kendi kimliği altına atomik kaydeder; yazma hataları yayılır."""
+        write_json(self.folder / job["id"] / "status.json", job)
 
-    def submit(self, kind, payload):
+    def submit(self, kind: str, payload: dict[str, Any]) -> dict[str, Any]:
+        """kind ve payload ile yeni yerel iş oluşturup durum kopyasını döndürür.
+
+        Hatalar: Kuyruk kapasitesi doluysa ValueError; dosya yazılamazsa OSError.
+        Dönüşteki sözlük, kilit altındaki canlı durumu doğrudan değiştiremez."""
         with self.lock:
-            if sum(j['status'] in ('queued','running') for j in self.jobs.values())>=8:
-                raise ValueError('The local queue is full. Wait for an active job to finish.')
-            jid=uuid.uuid4().hex
-            job=dict(id=jid,kind=kind,status='queued',created_at=time.time(),cancel_requested=False,
-                     error=None,result=None)
-            self.jobs[jid]=job
-            write_json(self.folder/jid/'request.json',dict(kind=kind,root=str(self.root),payload=payload))
+            if (
+                sum(
+                    queued_job["status"] in ("queued", "running")
+                    for queued_job in self.jobs.values()
+                )
+                >= 8
+            ):
+                raise ValueError("The local queue is full. Wait for an active job to finish.")
+            job_id = uuid.uuid4().hex
+            job = dict(
+                id=job_id,
+                kind=kind,
+                status="queued",
+                created_at=time.time(),
+                cancel_requested=False,
+                error=None,
+                result=None,
+            )
+            self.jobs[job_id] = job
+            write_json(
+                self.folder / job_id / "request.json",
+                dict(kind=kind, root=str(self.root), payload=payload),
+            )
             self.save(job)
-            self.queue.put(jid)
-            logger.info('Job queued id=%s kind=%s',jid,kind)
+            self.queue.put(job_id)
+            logger.info("Job queued id=%s kind=%s", job_id, kind)
             return dict(job)
 
-    def get(self, jid):
+    def get(self, job_id: str) -> dict[str, Any]:
+        """job_id işini ilerleme bilgisiyle döndürür; bilinmeyen kimlikte KeyError verir."""
         with self.lock:
-            if jid not in self.jobs: raise KeyError('Job not found.')
-            job=dict(self.jobs[jid])
-        job['progress']=read_json(self.folder/jid/'progress.json')
+            if job_id not in self.jobs:
+                raise KeyError("Job not found.")
+            job = dict(self.jobs[job_id])
+        job["progress"] = read_json(self.folder / job_id / "progress.json")
         return job
 
-    def cancel(self, jid):
-        with self.lock:
-            job=self.jobs[jid]
-            if job['status'] in ('queued','running'):
-                job['cancel_requested']=True
-                if job['status']=='queued': job['status']='cancelled'
-                self.save(job)
-        return self.get(jid)
+    def cancel(self, job_id: str) -> dict[str, Any]:
+        """job_id işini iptal için işaretleyip güncel durumu döndürür.
 
-    def loop(self):
+        Bilinmeyen kimlik KeyError oluşturur; tamamlanmış işin sonucu değiştirilmez."""
+        with self.lock:
+            job = self.jobs[job_id]
+            if job["status"] in ("queued", "running"):
+                job["cancel_requested"] = True
+                if job["status"] == "queued":
+                    job["status"] = "cancelled"
+                self.save(job)
+        return self.get(job_id)
+
+    def loop(self) -> None:
+        """Kuyruk işlerini yeni süreçlerde sırayla yürütür; iptal ve süre sınırını izler.
+
+        İş hataları log ve kalıcı status/error alanına yazılır; kaybolan başarı üretilmez."""
         while not self.stop.is_set():
-            try: jid=self.queue.get(timeout=.1)
-            except queue.Empty: continue
-            with self.lock:
-                job=self.jobs[jid]
-                if job['cancel_requested']: continue
-                job['status']='running';job['started_at']=time.time();self.save(job)
-                logger.info('Job started id=%s kind=%s',jid,job['kind'])
-            folder=self.folder/jid
-            process=None
             try:
-                env=dict(os.environ,**THREAD_LIMITS,PYTHONIOENCODING='utf-8')
-                with (folder/'worker.log').open('w',encoding='utf-8') as log:
-                    process=subprocess.Popen([sys.executable,'-m','app.api.worker',str(folder/'request.json')],
-                        stdout=log,stderr=log,env=env,
-                        creationflags=subprocess.CREATE_NO_WINDOW if os.name=='nt' else 0)
+                job_id = self.queue.get(timeout=0.1)
+            except queue.Empty:
+                continue
+            with self.lock:
+                job = self.jobs[job_id]
+                if job["cancel_requested"]:
+                    continue
+                job["status"] = "running"
+                job["started_at"] = time.time()
+                self.save(job)
+                logger.info("Job started id=%s kind=%s", job_id, job["kind"])
+            folder = self.folder / job_id
+            process = None
+            try:
+                env = dict(os.environ, **THREAD_LIMITS, PYTHONIOENCODING="utf-8")
+                with (folder / "worker.log").open("w", encoding="utf-8") as log:
+                    process = subprocess.Popen(
+                        [sys.executable, "-m", "app.api.worker", str(folder / "request.json")],
+                        stdout=log,
+                        stderr=log,
+                        env=env,
+                        creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+                    )
                     while process.poll() is None:
-                        if self.stop.is_set() or job['cancel_requested'] or time.time()-job['started_at']>1800:
+                        if (
+                            self.stop.is_set()
+                            or job["cancel_requested"]
+                            or time.time() - job["started_at"] > 1800
+                        ):
                             stop_process_tree(process)
                             break
-                        time.sleep(.1)
-                result=read_json(folder/'result.json')
+                        time.sleep(0.1)
+                result = read_json(folder / "result.json")
                 with self.lock:
-                    job['result']=result
-                    if job['cancel_requested'] or self.stop.is_set(): job['status']='cancelled'
-                    elif process.returncode==0 and result and result.get('status')=='completed': job['status']='completed'
+                    job["result"] = result
+                    if job["cancel_requested"] or self.stop.is_set():
+                        job["status"] = "cancelled"
+                    elif process.returncode == 0 and result and result.get("status") == "completed":
+                        job["status"] = "completed"
                     else:
-                        job['status']='failed'
-                        job['error']=(result or {}).get('error') or 'Worker failed or exceeded the 30-minute local job budget. See local worker log.'
-                    job['finished_at']=time.time();self.save(job)
-                    logger.info('Job finished id=%s status=%s',jid,job['status'])
+                        job["status"] = "failed"
+                        job["error"] = (
+                            (result or {}).get("error")
+                            or "Worker failed or exceeded the 30-minute local job budget. See local worker log."
+                        )
+                    job["finished_at"] = time.time()
+                    self.save(job)
+                    logger.info("Job finished id=%s status=%s", job_id, job["status"])
             except Exception as exc:
-                logger.exception('Job failed id=%s',jid)
-                if process is not None and process.poll() is None: stop_process_tree(process)
+                logger.exception("Job failed id=%s", job_id)
+                if process is not None and process.poll() is None:
+                    stop_process_tree(process)
                 with self.lock:
-                    job.update(status='failed',error=str(exc),finished_at=time.time());self.save(job)
+                    job.update(status="failed", error=str(exc), finished_at=time.time())
+                    self.save(job)

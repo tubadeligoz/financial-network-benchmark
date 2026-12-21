@@ -1,4 +1,5 @@
-"""Versioned node scoring algorithms; no benchmark scheduling or timing."""
+"""Sürümlenmiş düğüm skorlama arayüzü; benchmark planlaması ayrı katmandadır."""
+
 from app.algorithms.engine import AlgorithmEngine
 
-__all__ = ['AlgorithmEngine']
+__all__ = ["AlgorithmEngine"]

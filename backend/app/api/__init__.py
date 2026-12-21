@@ -1,1 +1,1 @@
-"""Local research web API."""
+"""Yerel araştırma web API paketi."""

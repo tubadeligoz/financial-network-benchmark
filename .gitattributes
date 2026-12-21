@@ -1,0 +1,2 @@
+# Ham fixture SHA-256'sı graf kimliğine katılır; mevcut LF byte'ları checkout'ta korunur.
+backend/app/datasets/synthetic_banks.json text eol=lf
