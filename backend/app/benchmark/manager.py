@@ -108,6 +108,7 @@ def stop_process_tree(process: subprocess.Popen[Any]) -> None:
             except psutil.NoSuchProcess:
                 pass
         root.kill()
+        # Kapanışta alt süreçlerin ve ana worker'ın bekleme bütçeleri ayrıdır.
         psutil.wait_procs(children, timeout=3)
     except psutil.NoSuchProcess:
         pass

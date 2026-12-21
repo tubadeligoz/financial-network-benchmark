@@ -1,10 +1,10 @@
 """JSON değerlerini koruyan sonlu seçeneklere ait tür güvenli sözleşmeler.
 
-StrEnum üyeleri mevcut API ve deney dosyalarına aynı İngilizce string olarak
-yazılır; eski JSON konfigürasyonları ayrıca dönüştürülmeden okunabilir.
+Üyelerin değerleri API ve deney dosyalarında aynı İngilizce string olarak
+korunur; eski JSON konfigürasyonları ayrıca dönüştürülmeden okunabilir.
 """
 
-from enum import StrEnum
+from enum import Enum, StrEnum
 
 
 class BetweennessMode(StrEnum):
@@ -48,6 +48,27 @@ class AlgorithmStatus(StrEnum):
     INVALID_PARAMETERS = "invalid_parameters"
     INVALID_GRAPH = "invalid_graph"
     FAILED = "failed"
+
+
+class JobStatus(str, Enum):
+    """Yerel iş kuyruğunun, algoritma sonucundan ayrı yaşam döngüsü.
+
+    Dış kayıtlarda üyelerin kendisi değil, düz string olan value kullanılır.
+    """
+
+    QUEUED = "queued"
+    RUNNING = "running"
+    COMPLETED = "completed"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
+
+
+class JobKind(str, Enum):
+    """Yerel worker'a yönlendirilen iş türleri."""
+
+    ALGORITHM = "algorithm"
+    BENCHMARK = "benchmark"
+    STRESS = "stress"
 
 
 class SourceKind(StrEnum):

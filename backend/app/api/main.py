@@ -22,7 +22,7 @@ from app.api.jobs import Jobs
 from app.api.repository import Repository, read_json
 from app.api.schemas import AlgorithmRequest, BenchmarkRequest, StressRequest
 from app.benchmark.config import validate_config
-from app.core.enums import ExportFormat
+from app.core.enums import ExportFormat, JobKind
 from app.datasets import interbank
 from app.datasets.financial import validate_financial_graph
 
@@ -154,9 +154,9 @@ def create_app(root: str | Path | None = None) -> FastAPI:
         return {
             field_name: (
                 {
-                    sub: val
-                    for sub, val in statistic_value.items()
-                    if sub not in ("members", "sorted_values")
+                    subfield: subvalue
+                    for subfield, subvalue in statistic_value.items()
+                    if subfield not in ("members", "sorted_values")
                 }
                 if isinstance(statistic_value, dict)
                 else statistic_value
@@ -238,6 +238,7 @@ def create_app(root: str | Path | None = None) -> FastAPI:
                 edge[1],
             )
         )
+        # Görünüm sınırı yalnız çizimi sınırlar; algoritmalar tam grafı kullanır.
         edges = eligible[:400]
         return dict(
             graph_sha256=validated_graph.graph["graph_sha256"],
@@ -285,10 +286,10 @@ def create_app(root: str | Path | None = None) -> FastAPI:
             raise KeyError("Node not found.")
         results = repo.analyses(validated_graph.graph["graph_sha256"])
         scores = {
-            aid: next(
+            algorithm_id: next(
                 (result["score"] for result in result["scores"] if result["node_id"] == node), None
             )
-            for aid, result in results.items()
+            for algorithm_id, result in results.items()
         }
         connections = sorted(
             [
@@ -378,7 +379,7 @@ def create_app(root: str | Path | None = None) -> FastAPI:
                 )
             )
         return jobs.submit(
-            "stress",
+            JobKind.STRESS.value,
             dict(
                 dataset=body.dataset,
                 sources=sources,
@@ -481,7 +482,7 @@ def create_app(root: str | Path | None = None) -> FastAPI:
         validated_graph, _, _ = repo.get(body.dataset, body.period)
         parameters = engine.validate_parameters(body.algorithm_id, validated_graph, body.parameters)
         return jobs.submit(
-            "algorithm",
+            JobKind.ALGORITHM.value,
             dict(
                 source=repo.source(body.dataset, body.period),
                 algorithm_id=body.algorithm_id,
@@ -516,7 +517,7 @@ def create_app(root: str | Path | None = None) -> FastAPI:
                 expected_graph={"graph_sha256": validated_graph.graph["graph_sha256"]},
             )
         )
-        return jobs.submit("benchmark", dict(config=config))
+        return jobs.submit(JobKind.BENCHMARK.value, dict(config=config))
 
     @app.get("/api/v1/jobs/{job_id}")
     def job(job_id: str) -> dict[str, Any]:

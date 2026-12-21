@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Search, Play, ArrowUpRight } from 'lucide-react';
 import type { Context } from '../App';
 import type { AlgorithmId, AlgorithmResult, GraphView, GraphEdge, NodeDetail, Job, RiskOverlay, Score } from '../api/types';
+import { JobState } from '../api/types';
 import { datasetPeriodPath, formatNumber, postJson, errorText } from '../api/client';
 import { useResource } from '../hooks/useResource';
 import { useJob } from '../hooks/useJob';
@@ -15,6 +16,7 @@ export function Explorer({ context, initialNode, refresh }: {
   initialNode: string;
   refresh: () => void;
 }) {
+  // Düğüm sınırı yalnız çizilen altkümeyi etkiler; hesaplamalar tam grafı kullanır.
   const [limit, setLimit] = useState(() => window.innerWidth < 640 ? 30 : 60);
   const [minimum, setMinimum] = useState(0);
   const [focus, setFocus] = useState(initialNode);
@@ -53,7 +55,7 @@ export function Explorer({ context, initialNode, refresh }: {
   const job = useJob(jobId);
   const [seen, setSeen] = useState<string | null>(null);
   useEffect(() => {
-    if (job.job?.status === 'completed' && seen !== job.job.id) {
+    if (job.job?.status === JobState.Completed && seen !== job.job.id) {
       setSeen(job.job.id);
       refresh();
     }
@@ -182,7 +184,7 @@ export function Explorer({ context, initialNode, refresh }: {
         </div>
         <button
           className="button"
-          disabled={job.job?.status === 'running' || job.job?.status === 'queued'}
+          disabled={job.job?.status === JobState.Running || job.job?.status === JobState.Queued}
           onClick={() => void calculate()}><Play size={16} /> Calculate selected method</button>
       </div>
       <div className="toolbar">
@@ -309,6 +311,7 @@ function BankRelationships({ detail, estimated }: {
 
   </section>;
 }
+/** Bağlantı listesi kısaysa toplamı eksik terimlerden yeniden hesaplamaz. */
 function StrengthTerms({ label, edges, count, total }: {
   label: string;
   edges: NodeDetail['connections'];

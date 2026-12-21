@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, errorText } from '../api/client';
 import type { Job } from '../api/types';
+import { JobState } from '../api/types';
 /** jobId işini etkin olduğu sürece izler; temizlemede bekleyen timer ve eski yanıtlar durdurulur. */
 export function useJob(jobId: string | null) {
   const [job, setJob] = useState<Job | null>(null);
@@ -18,7 +19,8 @@ export function useJob(jobId: string | null) {
         if (stopped)
           return;
         setJob(value);
-        if (value.status === 'queued' || value.status === 'running')
+        // Etkin işler saniyede bir yoklanır; tamamlanan iş için yeni istek açılmaz.
+        if (value.status === JobState.Queued || value.status === JobState.Running)
           timer = setTimeout(poll, 1000);
       }
       catch (err) {

@@ -13,6 +13,7 @@ from typing import Any
 import networkx as nx
 
 from app.benchmark.source import identity, load_source
+from app.core.enums import AlgorithmStatus, BetweennessMode, SourceKind, StrengthMetric
 from app.datasets import interbank
 from app.datasets.financial import DATASET_ID, FIXTURE
 from app.datasets.io import read_json_file
@@ -54,7 +55,8 @@ class Repository:
         self.lock = threading.RLock()
         periods = read_json(FIXTURE)["periods"]
         self.sources[DATASET_ID] = {
-            period: dict(kind="synthetic_financial", period=period) for period in periods
+            period: dict(kind=SourceKind.SYNTHETIC_FINANCIAL.value, period=period)
+            for period in periods
         }
         for folder in sorted((self.root / "data/raw").glob("bis-all-sectors-*")):
             manifest = read_json(folder / "manifest.json")
@@ -72,7 +74,7 @@ class Repository:
             period = row.get("TIME_PERIOD")
             if period:
                 self.sources.setdefault("bis-lbs", {})[period] = dict(
-                    kind="bis",
+                    kind=SourceKind.BIS.value,
                     input=str(folder / "observations.csv"),
                     manifest=str(folder / "manifest.json"),
                     period=period,
@@ -82,7 +84,7 @@ class Repository:
         if (demo / "observations.csv").exists() and (demo / "manifest.json").exists():
             self.sources["synthetic-demo"] = {
                 "2025-Q4": dict(
-                    kind="bis",
+                    kind=SourceKind.BIS.value,
                     input=str(demo / "observations.csv"),
                     manifest=str(demo / "manifest.json"),
                     period="2025-Q4",
@@ -102,7 +104,7 @@ class Repository:
             else []
         ):
             config = read_json(folder / "configuration.json")
-            if not config or config.get("source", {}).get("kind") != "synthetic":
+            if not config or config.get("source", {}).get("kind") != SourceKind.SYNTHETIC.value:
                 continue
             fingerprint = config.get("expected_graph", {}).get("graph_sha256")
             if fingerprint in seen:
@@ -125,7 +127,7 @@ class Repository:
         with self.lock:
             paths = (
                 [source["input"], source["manifest"]]
-                if source["kind"] == "bis"
+                if source["kind"] == SourceKind.BIS.value
                 else [
                     interbank.MANIFEST,
                     Path(source["path"]) / interbank.NODES,
@@ -133,9 +135,9 @@ class Repository:
                 ]
                 if source["kind"] == interbank.KIND
                 else [source["path"]]
-                if source["kind"] == "snapshot"
+                if source["kind"] == SourceKind.SNAPSHOT.value
                 else [FIXTURE]
-                if source["kind"] == "synthetic_financial"
+                if source["kind"] == SourceKind.SYNTHETIC_FINANCIAL.value
                 else []
             )
             try:
@@ -180,6 +182,7 @@ class Repository:
                 stats = statistics(graph)
                 self.cache[dataset, period] = (graph, stats, validation)
                 self._hash_keys[graph.graph["graph_sha256"]] = dataset
+                # Bellek kullanımını sınırlamak için en eski kullanılan graf çıkarılır.
                 while len(self.cache) > 3:
                     self.cache.popitem(last=False)
             self.cache.move_to_end((dataset, period))
@@ -266,6 +269,7 @@ class Repository:
             stat = path.stat()
         except OSError:
             return None
+        # Büyük kayıtlar ve en eski kayıtlar önbellekte tutulmaz.
         if stat.st_size > 512 * 1024:
             return read_json(path)
         signature = (stat.st_mtime_ns, stat.st_size)
@@ -350,22 +354,26 @@ class Repository:
             result = self.artifact(path)
             if (
                 not result
-                or result.get("status") != "completed"
+                or result.get("status") != AlgorithmStatus.COMPLETED.value
                 or result.get("graph_sha256") != fingerprint
             ):
                 continue
-            aid = result["algorithm_id"]
-            artifact_path = result["parameters"]
-            if aid == "strength" and artifact_path.get("sort_by") != "total_strength":
-                continue
-            if aid == "betweenness" and (
-                artifact_path.get("mode") != "unweighted" or artifact_path.get("k") is not None
+            algorithm_id = result["algorithm_id"]
+            parameters = result["parameters"]
+            if (
+                algorithm_id == "strength"
+                and parameters.get("sort_by") != StrengthMetric.TOTAL_STRENGTH.value
             ):
                 continue
-            if aid == "pagerank" and not artifact_path.get("weighted"):
+            if algorithm_id == "betweenness" and (
+                parameters.get("mode") != BetweennessMode.UNWEIGHTED.value
+                or parameters.get("k") is not None
+            ):
                 continue
-            if aid == "debtrank":
+            if algorithm_id == "pagerank" and not parameters.get("weighted"):
+                continue
+            if algorithm_id == "debtrank":
                 continue  # Senaryo kimliği açıkça seçilmelidir; son kayıt olduğu varsayılamaz.
-            if aid not in found:
-                found[aid] = result
+            if algorithm_id not in found:
+                found[algorithm_id] = result
         return found

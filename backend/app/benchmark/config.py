@@ -141,7 +141,7 @@ def validate_config(config: Mapping[str, Any]) -> BenchmarkConfig:
     except (TypeError, ValueError) as exc:
         raise ValueError(f"Unknown source kind; choose one of {tuple(SourceKind)}.") from exc
     kinds = {
-        "bis": {
+        SourceKind.BIS.value: {
             "kind",
             "input",
             "manifest",
@@ -150,10 +150,10 @@ def validate_config(config: Mapping[str, Any]) -> BenchmarkConfig:
             "zero_policy",
             "self_loop_policy",
         },
-        "snapshot": {"kind", "path"},
-        "synthetic": {"kind", "generator"},
+        SourceKind.SNAPSHOT.value: {"kind", "path"},
+        SourceKind.SYNTHETIC.value: {"kind", "generator"},
         interbank.KIND: {"kind", "path", "period"},
-        "synthetic_financial": {"kind", "period"},
+        SourceKind.SYNTHETIC_FINANCIAL.value: {"kind", "period"},
     }
     if source.get("kind") not in kinds or set(source) - kinds[source["kind"]]:
         raise ValueError("Unknown source kind/fields.")

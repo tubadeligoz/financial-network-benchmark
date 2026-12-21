@@ -171,10 +171,19 @@ export interface ExperimentResults {
     benchmark_version: string;
   };
 }
+/** Yerel iş durumları, API ve kayıtlı JSON'daki değerleri aynen kullanır. */
+export const JobState = {
+  Queued: 'queued',
+  Running: 'running',
+  Completed: 'completed',
+  Failed: 'failed',
+  Cancelled: 'cancelled',
+} as const;
+export type JobState = typeof JobState[keyof typeof JobState];
 export interface Job {
   id: string;
   kind: string;
-  status: 'queued' | 'running' | 'completed' | 'failed' | 'cancelled';
+  status: JobState;
   cancel_requested: boolean;
   error: string | {
     message?: string;

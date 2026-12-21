@@ -1,3 +1,5 @@
+"""Sıralama uyumunu karşılaştırır; uyumu tahmin doğruluğu olarak yorumlamaz."""
+
 from __future__ import annotations
 
 import math
@@ -74,20 +76,21 @@ def compare_rankings(
                 "constant_scores_or_too_few_nodes" if constant else "k_not_smaller_than_universe"
             )
         else:
-            ordered_a, ordered_b = [
+            ordered_left, ordered_right = [
                 sorted(nodes, key=lambda node_id: (-score_values[node_id], node_id))
                 for score_values in (left_scores, right_scores)
             ]
-            left_top_nodes, right_top_nodes = set(ordered_a[:top_count]), set(ordered_b[:top_count])
+            left_top_nodes = set(ordered_left[:top_count])
+            right_top_nodes = set(ordered_right[:top_count])
             entry.update(
                 overlap=len(left_top_nodes & right_top_nodes) / top_count,
                 jaccard=len(left_top_nodes & right_top_nodes)
                 / len(left_top_nodes | right_top_nodes),
                 common_nodes=sorted(left_top_nodes & right_top_nodes),
-                left_cutoff_tie=left_scores[ordered_a[top_count - 1]]
-                == left_scores[ordered_a[top_count]],
-                right_cutoff_tie=right_scores[ordered_b[top_count - 1]]
-                == right_scores[ordered_b[top_count]],
+                left_cutoff_tie=left_scores[ordered_left[top_count - 1]]
+                == left_scores[ordered_left[top_count]],
+                right_cutoff_tie=right_scores[ordered_right[top_count - 1]]
+                == right_scores[ordered_right[top_count]],
             )
         rows.append(entry)
     return dict(
@@ -111,8 +114,8 @@ def comparison_exclusion(left: Mapping[str, Any], right: Mapping[str, Any]) -> s
     if left.get("algorithm_id") != right.get("algorithm_id"):
         return "Different objectives: financial distress/impact and structural centrality are not comparable."
     if any(
-        left.get(top_count) != right.get(top_count)
-        for top_count in ("algorithm_version", "parameters")
+        left.get(field_name) != right.get(field_name)
+        for field_name in ("algorithm_version", "parameters")
     ):
         return "DebtRank comparison requires the same model version and shock configuration."
     if left.get("metadata", {}).get("model_id") != right.get("metadata", {}).get("model_id"):
