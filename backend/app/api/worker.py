@@ -12,6 +12,7 @@ from app.algorithms import AlgorithmEngine
 from app.api.stress import run_stress_suite
 from app.benchmark.manager import run_experiment
 from app.benchmark.source import load_source
+from app.core.enums import AlgorithmStatus, JobKind, JobStatus
 from app.datasets.io import write_json
 
 
@@ -38,7 +39,7 @@ def main() -> int:
         )
 
     try:
-        if job["kind"] == "algorithm":
+        if job["kind"] == JobKind.ALGORITHM.value:
             progress("Loading and validating selected graph")
             graph, _, _ = load_source(payload["source"])
             if graph.graph["graph_sha256"] != payload["expected_graph_sha256"]:
@@ -52,7 +53,7 @@ def main() -> int:
                 .to_dict()
             )
             result["experiment_id"] = "analysis-" + folder.name
-            if result["status"] == "completed":
+            if result["status"] == AlgorithmStatus.COMPLETED.value:
                 key = hashlib.sha256(
                     json.dumps(result["parameters"], sort_keys=True).encode()
                 ).hexdigest()[:12]
@@ -64,20 +65,30 @@ def main() -> int:
                     result,
                 )
             output = dict(
-                status="completed" if result["status"] == "completed" else "failed",
+                status=(
+                    JobStatus.COMPLETED.value
+                    if result["status"] == AlgorithmStatus.COMPLETED.value
+                    else JobStatus.FAILED.value
+                ),
                 analysis=result,
                 error=result["error"],
             )
-        elif job["kind"] == "stress":
+        elif job["kind"] == JobKind.STRESS.value:
             suite = run_stress_suite(root, payload, progress)
-            output = dict(status="completed", stress_experiment_id=suite["id"], error=None)
+            output = dict(
+                status=JobStatus.COMPLETED.value, stress_experiment_id=suite["id"], error=None
+            )
         else:
             progress("Preparing benchmark experiment")
             run = run_experiment(payload["config"], root / "experiments", progress=progress)
             summary = json.loads((run / "summary.json").read_text(encoding="utf-8"))
             opaque = hashlib.sha256(str(run.relative_to(root)).encode()).hexdigest()[:20]
             output = dict(
-                status="completed" if summary["status"] == "completed" else "failed",
+                status=(
+                    JobStatus.COMPLETED.value
+                    if summary["status"] == "completed"
+                    else JobStatus.FAILED.value
+                ),
                 experiment_id=opaque,
                 run_id=summary["run_id"],
                 summary=summary,
@@ -86,9 +97,9 @@ def main() -> int:
                 else "Experiment finished with failed trials; inspect results.",
             )
     except Exception as exc:
-        output = dict(status="failed", error=str(exc))
+        output = dict(status=JobStatus.FAILED.value, error=str(exc))
     write_json(folder / "result.json", output)
-    return 0 if output["status"] == "completed" else 2
+    return 0 if output["status"] == JobStatus.COMPLETED.value else 2
 
 
 if __name__ == "__main__":

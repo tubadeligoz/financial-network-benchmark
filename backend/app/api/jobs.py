@@ -15,6 +15,7 @@ from typing import Any
 
 from app.api.repository import read_json
 from app.benchmark.manager import THREAD_LIMITS, stop_process_tree
+from app.core.enums import JobStatus
 from app.datasets.io import write_json
 
 logger = logging.getLogger(__name__)
@@ -41,9 +42,10 @@ class Jobs:
             job = read_json(path)
             if not job:
                 continue
-            if job["status"] in ("queued", "running"):
+            if job["status"] in (JobStatus.QUEUED.value, JobStatus.RUNNING.value):
                 job.update(
-                    status="failed", error="API restarted before completion; job was not resumed."
+                    status=JobStatus.FAILED.value,
+                    error="API restarted before completion; job was not resumed.",
                 )
                 write_json(path, job)
             self.jobs[job["id"]] = job
@@ -55,10 +57,10 @@ class Jobs:
         self.stop.set()
         with self.lock:
             for job in self.jobs.values():
-                if job["status"] in ("queued", "running"):
+                if job["status"] in (JobStatus.QUEUED.value, JobStatus.RUNNING.value):
                     job["cancel_requested"] = True
-                    if job["status"] == "queued":
-                        job["status"] = "cancelled"
+                    if job["status"] == JobStatus.QUEUED.value:
+                        job["status"] = JobStatus.CANCELLED.value
                     self.save(job)
         # Kapanış, iş izleyicisini süresiz bekletmez.
         if self.thread:
@@ -77,7 +79,7 @@ class Jobs:
             # Sınır yalnız bekleyenleri değil, çalışan işi de kapsar.
             if (
                 sum(
-                    queued_job["status"] in ("queued", "running")
+                    queued_job["status"] in (JobStatus.QUEUED.value, JobStatus.RUNNING.value)
                     for queued_job in self.jobs.values()
                 )
                 >= 8
@@ -87,7 +89,7 @@ class Jobs:
             job = dict(
                 id=job_id,
                 kind=kind,
-                status="queued",
+                status=JobStatus.QUEUED.value,
                 created_at=time.time(),
                 cancel_requested=False,
                 error=None,
@@ -118,10 +120,10 @@ class Jobs:
         Bilinmeyen kimlik KeyError oluşturur; tamamlanmış işin sonucu değiştirilmez."""
         with self.lock:
             job = self.jobs[job_id]
-            if job["status"] in ("queued", "running"):
+            if job["status"] in (JobStatus.QUEUED.value, JobStatus.RUNNING.value):
                 job["cancel_requested"] = True
-                if job["status"] == "queued":
-                    job["status"] = "cancelled"
+                if job["status"] == JobStatus.QUEUED.value:
+                    job["status"] = JobStatus.CANCELLED.value
                 self.save(job)
         return self.get(job_id)
 
@@ -138,7 +140,7 @@ class Jobs:
                 job = self.jobs[job_id]
                 if job["cancel_requested"]:
                     continue
-                job["status"] = "running"
+                job["status"] = JobStatus.RUNNING.value
                 job["started_at"] = time.time()
                 self.save(job)
                 logger.info("Job started id=%s kind=%s", job_id, job["kind"])
@@ -168,11 +170,15 @@ class Jobs:
                 with self.lock:
                     job["result"] = result
                     if job["cancel_requested"] or self.stop.is_set():
-                        job["status"] = "cancelled"
-                    elif process.returncode == 0 and result and result.get("status") == "completed":
-                        job["status"] = "completed"
+                        job["status"] = JobStatus.CANCELLED.value
+                    elif (
+                        process.returncode == 0
+                        and result
+                        and result.get("status") == JobStatus.COMPLETED.value
+                    ):
+                        job["status"] = JobStatus.COMPLETED.value
                     else:
-                        job["status"] = "failed"
+                        job["status"] = JobStatus.FAILED.value
                         job["error"] = (
                             (result or {}).get("error")
                             or "Worker failed or exceeded the 30-minute local job budget. See local worker log."
@@ -185,5 +191,5 @@ class Jobs:
                 if process is not None and process.poll() is None:
                     stop_process_tree(process)
                 with self.lock:
-                    job.update(status="failed", error=str(exc), finished_at=time.time())
+                    job.update(status=JobStatus.FAILED.value, error=str(exc), finished_at=time.time())
                     self.save(job)
