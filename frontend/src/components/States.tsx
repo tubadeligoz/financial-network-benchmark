@@ -1,5 +1,6 @@
 import { AlertCircle, CheckCircle2, LoaderCircle } from 'lucide-react';
 import type { Job } from '../api/types';
+import { JobState } from '../api/types';
 import { postJson } from '../api/client';
 import { useState } from 'react';
 /** Yükleme, hata veya boş sonuç durumunu araştırma verisiyle karıştırmadan gösterir. */
@@ -42,7 +43,7 @@ export function JobStatus({ job, error, onResults }: {
     </div>;
   if (!job)
     return null;
-  const active = job.status === 'queued' || job.status === 'running';
+  const active = job.status === JobState.Queued || job.status === JobState.Running;
   return <div
     className={`job-status ${job.status}`}
     role="status"

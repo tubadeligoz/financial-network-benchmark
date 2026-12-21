@@ -25,7 +25,7 @@ export const NetworkCanvas = memo(function NetworkCanvas({ graph, scores, top, o
     const started = performance.now();
     const dense = bankNetwork && graph.total_nodes > 5;
     const graphInstance = cytoscape({
-      autounselectify: bankNetwork, container: container.current, elements: [...graph.nodes.map(graphNode => ({ data: { ...graphNode, label: graphNode.id.startsWith('SYN-BANK-') ? graphNode.id.replace('SYN-BANK-', 'Bank ') : graphNode.label, strength: graphNode.in_strength + graphNode.out_strength } })), ...graph.edges.map(event => ({ data: event }))],
+      autounselectify: bankNetwork, container: container.current, elements: [...graph.nodes.map(graphNode => ({ data: { ...graphNode, label: graphNode.id.startsWith('SYN-BANK-') ? graphNode.id.replace('SYN-BANK-', 'Bank ') : graphNode.label, strength: graphNode.in_strength + graphNode.out_strength } })), ...graph.edges.map(edge => ({ data: edge }))],
       style: [{ selector: 'node', style: { label: 'data(label)', width: 28, height: 28, 'background-color': '#408b88', color: '#64748b', 'font-size': 11, 'text-wrap': 'wrap', 'text-valign': 'bottom', 'text-margin-y': 7, 'border-width': 2, 'border-color': '#fff' } },
       { selector: 'edge', style: { width: 1, 'line-color': '#94b9b5', 'target-arrow-color': '#94b9b5', 'target-arrow-shape': 'triangle', 'curve-style': 'bezier', opacity: .24, 'arrow-scale': .6 } },
       { selector: ':selected', style: { 'border-color': '#172c42', 'border-width': 4, 'background-color': '#d9ae53' } },
@@ -149,8 +149,8 @@ export const NetworkCanvas = memo(function NetworkCanvas({ graph, scores, top, o
       return;
     graphInstance.nodes().removeClass('top muted');
     graphInstance.nodes().forEach(graphNode => { const distressValue = frame.distress[graphNode.id()] ?? 0; const shocked = (risk.scenario.initial_shocks[graphNode.id()] ?? 0) > 0; graphNode.style({ label: `${String(graphNode.data('label'))}\nh=${distressValue.toFixed(3)}`, 'background-color': distressValue > 0 ? '#d9ac5b' : '#408b88', 'border-color': shocked ? '#cb5c52' : '#fff', 'border-width': shocked ? 5 : 2 }); });
-    for (const periodComparison of frame.transmissions) {
-      const edge = graphInstance.getElementById(`${periodComparison.exposure_source}:${periodComparison.exposure_target}`);
+    for (const transmission of frame.transmissions) {
+      const edge = graphInstance.getElementById(`${transmission.exposure_source}:${transmission.exposure_target}`);
       edge.style({ 'line-color': '#cb5c52', 'source-arrow-color': '#cb5c52', 'source-arrow-shape': 'triangle', 'target-arrow-shape': 'none', opacity: .95, width: 3 });
     }
   }, [risk, graph, scores, top]);

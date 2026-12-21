@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Play, Timer, Layers, Fingerprint } from 'lucide-react';
 import type { Context } from '../App';
 import type { Case, Job } from '../api/types';
+import { JobState } from '../api/types';
 import { postJson, errorText } from '../api/client';
 import { useJob } from '../hooks/useJob';
 import { JobStatus } from '../components/States';
@@ -34,7 +35,7 @@ export function Benchmarks({ context, onResults }: {
   const [jobId, setJobId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const job = useJob(jobId);
-  const active = job.job?.status === 'running' || job.job?.status === 'queued';
+  const active = job.job?.status === JobState.Running || job.job?.status === JobState.Queued;
   const submit = async () => {
     setError(null); try {
       const algorithms: Case[] = methods

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { Context } from '../App';
 import type { FinancialEligibility, Job, RiskOverlay, StressSuite } from '../api/types';
+import { JobState } from '../api/types';
 import { datasetPeriodPath, errorText, formatNumber, postJson } from '../api/client';
 import { useResource } from '../hooks/useResource';
 import { useJob } from '../hooks/useJob';
@@ -32,7 +33,7 @@ export function StressAnalysis({ context, configure = false, onOverlay, onNode }
   const scenario = result?.metadata.scenario;
   const [seen, setSeen] = useState('');
   useEffect(() => {
-    if (job.job?.status === 'completed' && seen !== job.job.id) {
+    if (job.job?.status === JobState.Completed && seen !== job.job.id) {
       setSeen(job.job.id);
       setRevision(previousValue => previousValue + 1);
       setSelected(job.job.result?.stress_experiment_id ?? '');
@@ -47,7 +48,7 @@ export function StressAnalysis({ context, configure = false, onOverlay, onNode }
       if (parts.some(rawValue => rawValue === ''))
         throw new Error('Enter explicit shock magnitudes; blank values are not zero.');
       const values = parts.map(Number);
-      if (values.some(previousValue => !Number.isFinite(previousValue) || previousValue < 0 || previousValue > 1) || !shocked.length)
+      if (values.some(shockMagnitude => !Number.isFinite(shockMagnitude) || shockMagnitude < 0 || shockMagnitude > 1) || !shocked.length)
         throw new Error('Choose at least one bank and comma-separated shock fractions in [0,1].');
       const queuedJob = await postJson<Job>('/stress-tests', { dataset: context.dataset, periods: both ? ['synthetic-T0', 'synthetic-T1'] : [context.period], shocked_nodes: shocked, shock_magnitudes: values });
       setJobId(queuedJob.id);
@@ -110,7 +111,7 @@ export function StressAnalysis({ context, configure = false, onOverlay, onNode }
           <button
             type="submit"
             className="button"
-            disabled={job.job?.status === 'queued' || job.job?.status === 'running'}>Run stress scenarios</button>
+            disabled={job.job?.status === JobState.Queued || job.job?.status === JobState.Running}>Run stress scenarios</button>
         </div>
         <JobStatus job={job.job} error={error ?? job.error} />
       </form>}
