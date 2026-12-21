@@ -191,5 +191,7 @@ class Jobs:
                 if process is not None and process.poll() is None:
                     stop_process_tree(process)
                 with self.lock:
-                    job.update(status=JobStatus.FAILED.value, error=str(exc), finished_at=time.time())
+                    job.update(
+                        status=JobStatus.FAILED.value, error=str(exc), finished_at=time.time()
+                    )
                     self.save(job)
