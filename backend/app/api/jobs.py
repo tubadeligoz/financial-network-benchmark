@@ -1,3 +1,5 @@
+"""Yerel hesaplama işlerinin kuyruğunu ve süreç yaşam döngüsünü yönetir."""
+
 from __future__ import annotations
 
 import logging
@@ -58,6 +60,7 @@ class Jobs:
                     if job["status"] == "queued":
                         job["status"] = "cancelled"
                     self.save(job)
+        # Kapanış, iş izleyicisini süresiz bekletmez.
         if self.thread:
             self.thread.join(timeout=8)
 
@@ -71,6 +74,7 @@ class Jobs:
         Hatalar: Kuyruk kapasitesi doluysa ValueError; dosya yazılamazsa OSError.
         Dönüşteki sözlük, kilit altındaki canlı durumu doğrudan değiştiremez."""
         with self.lock:
+            # Sınır yalnız bekleyenleri değil, çalışan işi de kapsar.
             if (
                 sum(
                     queued_job["status"] in ("queued", "running")
@@ -150,6 +154,7 @@ class Jobs:
                         env=env,
                         creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
                     )
+                    # İş başına 30 dakikalık yerel süreç bütçesi uygulanır.
                     while process.poll() is None:
                         if (
                             self.stop.is_set()

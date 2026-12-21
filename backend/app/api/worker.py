@@ -1,3 +1,5 @@
+"""Yerel iş isteğini ayrı süreçte yürütüp sonucunu kalıcı olarak kaydeder."""
+
 from __future__ import annotations
 
 import hashlib

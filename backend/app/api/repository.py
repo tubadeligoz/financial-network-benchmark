@@ -180,6 +180,7 @@ class Repository:
                 stats = statistics(graph)
                 self.cache[dataset, period] = (graph, stats, validation)
                 self._hash_keys[graph.graph["graph_sha256"]] = dataset
+                # Bellek kullanımını sınırlamak için en eski kullanılan graf çıkarılır.
                 while len(self.cache) > 3:
                     self.cache.popitem(last=False)
             self.cache.move_to_end((dataset, period))
@@ -266,6 +267,7 @@ class Repository:
             stat = path.stat()
         except OSError:
             return None
+        # Büyük kayıtlar ve en eski kayıtlar önbellekte tutulmaz.
         if stat.st_size > 512 * 1024:
             return read_json(path)
         signature = (stat.st_mtime_ns, stat.st_size)
@@ -354,18 +356,18 @@ class Repository:
                 or result.get("graph_sha256") != fingerprint
             ):
                 continue
-            aid = result["algorithm_id"]
-            artifact_path = result["parameters"]
-            if aid == "strength" and artifact_path.get("sort_by") != "total_strength":
+            algorithm_id = result["algorithm_id"]
+            parameters = result["parameters"]
+            if algorithm_id == "strength" and parameters.get("sort_by") != "total_strength":
                 continue
-            if aid == "betweenness" and (
-                artifact_path.get("mode") != "unweighted" or artifact_path.get("k") is not None
+            if algorithm_id == "betweenness" and (
+                parameters.get("mode") != "unweighted" or parameters.get("k") is not None
             ):
                 continue
-            if aid == "pagerank" and not artifact_path.get("weighted"):
+            if algorithm_id == "pagerank" and not parameters.get("weighted"):
                 continue
-            if aid == "debtrank":
+            if algorithm_id == "debtrank":
                 continue  # Senaryo kimliği açıkça seçilmelidir; son kayıt olduğu varsayılamaz.
-            if aid not in found:
-                found[aid] = result
+            if algorithm_id not in found:
+                found[algorithm_id] = result
         return found
